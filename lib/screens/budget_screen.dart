@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/database_service.dart';
+import '../theme/app_theme.dart';
 
 class BudgetScreen extends StatefulWidget {
   final int tripId;
@@ -24,13 +25,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
   String selectedCategory = "Food";
   List<Map<String, dynamic>> expenses = [];
 
-  List<String> categories = [
-    "Food",
-    "Transport",
-    "Stay",
-    "Shopping",
-    "Other"
-  ];
+  final List<String> categories = ["Food", "Transport", "Stay", "Shopping", "Other"];
 
   @override
   void initState() {
@@ -42,12 +37,14 @@ class _BudgetScreenState extends State<BudgetScreen> {
     final trip = await db.getTrip(widget.tripId);
     final exp = await db.getExpenses(widget.tripId);
 
+    if (!mounted) return;
+
     setState(() {
       if (trip != null) {
         totalBudget = (trip['budget'] ?? 0).toDouble();
         tripDays = trip['days'] ?? 1;
 
-        budgetController.text = totalBudget.toString();
+        budgetController.text = totalBudget == 0 ? "" : totalBudget.toStringAsFixed(0);
         daysController.text = tripDays.toString();
       }
 
@@ -55,26 +52,33 @@ class _BudgetScreenState extends State<BudgetScreen> {
     });
   }
 
-  double get spent =>
-      expenses.fold(0, (sum, e) => sum + (e['amount'] ?? 0));
+  double get spent => expenses.fold(0, (sum, e) => sum + (e['amount'] ?? 0));
 
   double get remaining => totalBudget - spent;
 
-  // ---------------- SAVE ----------------
+  // ---------------- SAVE BUDGET (LOGIC PRESERVED) ----------------
   void saveBudget() async {
     double budget = double.tryParse(budgetController.text) ?? 0;
     int days = int.tryParse(daysController.text) ?? 1;
 
     await db.updateTripBudget(widget.tripId, budget, days);
     loadData();
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Budget settings updated"),
+        backgroundColor: AppTheme.coastalBlue,
+      ),
+    );
   }
 
-  // ---------------- ADD EXPENSE (LOGIC SAME) ----------------
+  // ---------------- ADD EXPENSE (LOGIC PRESERVED) ----------------
   void addExpense() async {
     double amount = double.tryParse(expenseController.text) ?? 0;
-    String title = titleController.text;
+    String title = titleController.text.trim();
 
-    if (amount <= 0) return;
+    if (amount <= 0 || title.isEmpty) return;
 
     await db.addExpense(
       widget.tripId,
@@ -84,17 +88,15 @@ class _BudgetScreenState extends State<BudgetScreen> {
       DateTime.now().toIso8601String(),
     );
 
-    String message = "Expense added successfully";
+    String message = "Expense logged successfully";
+    double expectedDaily = totalBudget / (tripDays == 0 ? 1 : tripDays);
 
-    double expectedDaily =
-        totalBudget / (tripDays == 0 ? 1 : tripDays);
-
-    if (amount > expectedDaily) {
-      message = "⚠ High expense compared to planned budget";
-    } else if (remaining - amount < 0) {
-      message = "🚨 Budget exceeded!";
-    } else if (spent > totalBudget * 0.8) {
-      message = "⚠ You are nearing budget limit";
+    if (amount > expectedDaily && totalBudget > 0) {
+      message = "High expense compared to planned daily budget";
+    } else if (remaining - amount < 0 && totalBudget > 0) {
+      message = "Budget exceeded!";
+    } else if (spent > totalBudget * 0.8 && totalBudget > 0) {
+      message = "You have reached 80% of your budget";
     }
 
     expenseController.clear();
@@ -102,184 +104,314 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
     loadData();
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor:
-        message.contains("🚨") ? Colors.red : Colors.black87,
+        backgroundColor: message.contains("exceeded")
+            ? Colors.redAccent
+            : (message.contains("80%") || message.contains("High"))
+                ? Colors.amber.shade800
+                : AppTheme.coastalBlue,
       ),
     );
   }
 
   void deleteExpense(int id) async {
     final dbClient = await db.database;
-
-    await dbClient.delete(
-      'expenses',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-
+    await dbClient.delete('expenses', where: 'id = ?', whereArgs: [id]);
     loadData();
+  }
+
+  IconData _getCategoryIcon(String cat) {
+    switch (cat.toLowerCase()) {
+      case 'food':
+        return Icons.restaurant_rounded;
+      case 'transport':
+        return Icons.directions_bus_rounded;
+      case 'stay':
+        return Icons.hotel_rounded;
+      case 'shopping':
+        return Icons.shopping_bag_outlined;
+      default:
+        return Icons.receipt_long_rounded;
+    }
+  }
+
+  Color _getCategoryColor(String cat) {
+    switch (cat.toLowerCase()) {
+      case 'food':
+        return const Color(0xFFEA580C);
+      case 'transport':
+        return AppTheme.coastalBlue;
+      case 'stay':
+        return AppTheme.coastalBlueDark;
+      case 'shopping':
+        return const Color(0xFFE11D48);
+      default:
+        return AppTheme.coastalSand;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    bool overBudget = remaining < 0;
-    bool warning = spent > totalBudget * 0.8;
+    bool overBudget = totalBudget > 0 && remaining < 0;
+    bool warning = totalBudget > 0 && spent > totalBudget * 0.8;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6FA),
+      backgroundColor: AppTheme.surfaceBlueGrey,
       appBar: AppBar(
-        title: const Text("Budget Dashboard"),
-        backgroundColor: Colors.deepPurple,
-        elevation: 0,
+        backgroundColor: AppTheme.coastalBlue,
+        title: const Text(
+          "Trip Budget & Expenses",
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
       ),
-
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-
-            // ================= BUDGET OVERVIEW =================
-            _card(
-              child: Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  gradient: LinearGradient(
-                    colors: overBudget
-                        ? [Colors.redAccent, Colors.red]
-                        : warning
-                        ? [Colors.orange, Colors.deepOrange]
-                        : [Colors.deepPurple, Colors.purple],
+            // ── Budget Overview Hero Card ───────────────────────────
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(
+                  colors: overBudget
+                      ? [const Color(0xFFDC2626), const Color(0xFF991B1B)]
+                      : warning
+                          ? [const Color(0xFFD97706), const Color(0xFFB45309)]
+                          : [AppTheme.coastalBlue, AppTheme.coastalBlueDark],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x180F172A),
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-
-                    const Text(
-                      "Budget Overview",
-                      style: TextStyle(color: Colors.white70),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    Text(
-                      "₹$spent / ₹$totalBudget",
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: LinearProgressIndicator(
-                        value: totalBudget == 0
-                            ? 0
-                            : spent / totalBudget,
-                        minHeight: 10,
-                        backgroundColor: Colors.white24,
-                        valueColor:
-                        const AlwaysStoppedAnimation(Colors.white),
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    Text(
-                      "Remaining: ₹$remaining",
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                  ],
-                ),
+                ],
               ),
-            ),
-
-            const SizedBox(height: 18),
-
-            // ================= BUDGET INPUT =================
-            _card(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextField(
-                    controller: budgetController,
-                    decoration: _input("Total Budget"),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        "Trip Budget Overview",
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          overBudget
+                              ? "Over Budget"
+                              : (warning ? "Near Limit" : "On Track"),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: daysController,
-                    decoration: _input("Trip Days"),
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.deepPurple,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                  Text(
+                    "₹${spent.toStringAsFixed(0)} / ₹${totalBudget.toStringAsFixed(0)}",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
                     ),
-                    onPressed: saveBudget,
-                    child: const Text("Save Budget"),
+                  ),
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: totalBudget == 0 ? 0.0 : (spent / totalBudget).clamp(0.0, 1.0),
+                      minHeight: 8,
+                      backgroundColor: Colors.white.withValues(alpha: 0.25),
+                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        "Remaining: ₹${remaining.toStringAsFixed(0)}",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        "$tripDays Days Planned",
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
-            // ================= EXPENSE INPUT =================
-            _card(
+            // ── Budget Settings Card ────────────────────────────────
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppTheme.borderBlueGrey),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x060F172A), blurRadius: 8, offset: Offset(0, 2)),
+                ],
+              ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text(
+                    "Budget Allocation",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textSlatePrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: budgetController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: "Total Budget (₹)",
+                      prefixIcon: Icon(Icons.currency_rupee_rounded, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: daysController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: "Trip Days",
+                      prefixIcon: Icon(Icons.calendar_today_rounded, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.coastalBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: saveBudget,
+                      child: const Text("Save Budget Settings", style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // ── Add Expense Card ────────────────────────────────────
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppTheme.borderBlueGrey),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x060F172A), blurRadius: 8, offset: Offset(0, 2)),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    "Log an Expense",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textSlatePrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: titleController,
-                    decoration: _input("Expense Title"),
+                    decoration: const InputDecoration(
+                      labelText: "Expense Description",
+                      hintText: "e.g. Lunch at Cafe Leopold",
+                      prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: expenseController,
                     keyboardType: TextInputType.number,
-                    decoration: _input("Amount"),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: "Amount (₹)",
+                      prefixIcon: Icon(Icons.currency_rupee_rounded, size: 18),
+                    ),
                   ),
                   const SizedBox(height: 12),
-
-                  DropdownButtonFormField(
-                    value: selectedCategory,
-                    decoration: _input("Category"),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCategory,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: "Category",
+                      prefixIcon: Icon(Icons.category_rounded, size: 18),
+                    ),
                     items: categories
-                        .map((e) => DropdownMenuItem(
-                      value: e,
-                      child: Text(e),
-                    ))
+                        .map((c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ))
                         .toList(),
                     onChanged: (v) {
-                      setState(() =>
-                      selectedCategory = v.toString());
+                      if (v != null) {
+                        setState(() => selectedCategory = v);
+                      }
                     },
                   ),
-
-                  const SizedBox(height: 16),
-
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.coastalBlue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
+                      onPressed: addExpense,
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text("Add Expense", style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
-                    onPressed: addExpense,
-                    child: const Text("Add Expense"),
                   ),
                 ],
               ),
@@ -287,65 +419,118 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
             const SizedBox(height: 20),
 
-            // ================= EXPENSE LIST =================
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: expenses.length,
-              itemBuilder: (context, index) {
-                final e = expenses[index];
-
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+            // ── Expense History List ────────────────────────────────
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  "Expense History",
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textSlatePrimary,
+                    letterSpacing: -0.3,
                   ),
-                  child: ListTile(
-                    leading: const Icon(
-                      Icons.monetization_on,
-                      color: Colors.deepPurple,
-                    ),
-                    title:
-                    Text("${e['title']} - ₹${e['amount']}"),
-                    subtitle: Text(e['category']),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete,
-                          color: Colors.red),
-                      onPressed: () => deleteExpense(e['id']),
-                    ),
-                  ),
-                );
-              },
+                ),
+                Text(
+                  "${expenses.length} Records",
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textSlateSecondary),
+                ),
+              ],
             ),
+            const SizedBox(height: 10),
+
+            if (expenses.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.borderBlueGrey),
+                ),
+                child: const Center(
+                  child: Text(
+                    "No expenses recorded yet. Log your first expense above.",
+                    style: TextStyle(color: AppTheme.textSlateSecondary, fontSize: 13),
+                  ),
+                ),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: expenses.length,
+                itemBuilder: (context, index) {
+                  final e = expenses[index];
+                  final cat = e['category']?.toString() ?? 'Other';
+                  final catColor = _getCategoryColor(cat);
+                  final catIcon = _getCategoryIcon(cat);
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppTheme.borderBlueGrey),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x040F172A),
+                          blurRadius: 6,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      contentPadding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: catColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(catIcon, color: catColor, size: 22),
+                      ),
+                      title: Text(
+                        e['title']?.toString() ?? "Expense",
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: AppTheme.textSlatePrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        cat,
+                        style: const TextStyle(fontSize: 12, color: AppTheme.textSlateSecondary),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            "₹${(e['amount'] ?? 0).toString()}",
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textSlatePrimary,
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
+                            onPressed: () => deleteExpense(e['id']),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
           ],
         ),
-      ),
-    );
-  }
-
-  // ================= HELPERS =================
-  Widget _card({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black12,
-            blurRadius: 6,
-          )
-        ],
-      ),
-      child: child,
-    );
-  }
-
-  InputDecoration _input(String label) {
-    return InputDecoration(
-      labelText: label,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
       ),
     );
   }

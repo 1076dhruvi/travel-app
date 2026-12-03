@@ -182,6 +182,12 @@ const scoreResult = (
     const name =
         normalize(p.name);
 
+    const category =
+        (p.category || "").toLowerCase();
+
+    const resultType =
+        (p.result_type || "").toLowerCase();
+
     const city =
         normalize(p.city);
 
@@ -234,6 +240,64 @@ const scoreResult = (
         formatted.includes(requestedPlace)
     ) {
         score += 35;
+    }
+
+    // Token overlap check so generic fallback results (e.g. city "Mumbai") get heavily penalized
+    const stopWords = new Set(["the", "of", "and", "in", "at", "to", "a", "india", normalize(destination.first)]);
+    const reqTokens = requestedPlace.split(" ").filter((t) => t.length > 2 && !stopWords.has(t));
+    const candTokens = new Set(`${name} ${formatted}`.split(" ").filter(Boolean));
+    const matchedTokens = reqTokens.filter((t) => candTokens.has(t)).length;
+    if (reqTokens.length > 0) {
+        if (matchedTokens === 0) {
+            score -= 120;
+        } else {
+            score += Math.round((matchedTokens / reqTokens.length) * 45);
+        }
+    }
+
+    // Category & result_type quality adjustments
+    if (
+        resultType === "city" ||
+        resultType === "county" ||
+        resultType === "state" ||
+        resultType === "country" ||
+        resultType === "postcode" ||
+        category.startsWith("populated_place") ||
+        category.startsWith("administrative")
+    ) {
+        score -= 100;
+    }
+
+    if (
+        category.startsWith("tourism") ||
+        category.startsWith("entertainment.museum") ||
+        category.startsWith("entertainment.culture") ||
+        category.startsWith("entertainment.zoo") ||
+        category.startsWith("entertainment.aquarium") ||
+        category.startsWith("entertainment.planetarium") ||
+        category.startsWith("beach") ||
+        category.startsWith("national_park") ||
+        category.startsWith("natural") ||
+        category.startsWith("leisure.park") ||
+        category.startsWith("religion.place_of_worship") ||
+        category.startsWith("building.place_of_worship") ||
+        category.startsWith("heritage")
+    ) {
+        score += 55;
+    } else if (
+        category.startsWith("catering") ||
+        category.startsWith("accommodation") ||
+        category.startsWith("public_transport") ||
+        category.startsWith("service.financial") ||
+        category.startsWith("commercial") ||
+        category.startsWith("office") ||
+        category.startsWith("healthcare") ||
+        category.startsWith("parking") ||
+        category.startsWith("highway") ||
+        resultType === "street" ||
+        resultType === "building"
+    ) {
+        score -= 80;
     }
 
 
@@ -706,7 +770,7 @@ export const geocodePlace = async (
 
         return {
 
-            name: placeName,
+            name: properties.name || cleanedPlace || placeName,
 
             lat: Number(
                 properties.lat
@@ -714,7 +778,17 @@ export const geocodePlace = async (
 
             lng: Number(
                 properties.lon
-            )
+            ),
+
+            placeId: properties.place_id || `${properties.lat},${properties.lon}`,
+
+            category: properties.category || "",
+
+            resultType: properties.result_type || "",
+
+            formatted: properties.formatted || "",
+
+            score: best.score
 
         };
 

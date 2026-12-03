@@ -1,3 +1,4 @@
+import '../theme/app_theme.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -1104,112 +1105,81 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
   }
 
   // ============================================================
-  // BUILD
+  // ============================================================
+  // REDESIGNED EMERGENCY UI (COASTAL BLUE & NAVY THEME)
   // ============================================================
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor:
-      const Color(0xFFF5F5F5),
-
+      backgroundColor: AppTheme.surfaceBlueGrey,
       appBar: AppBar(
-        backgroundColor:
-        Colors.red.shade700,
-
+        backgroundColor: AppTheme.coastalBlue,
+        toolbarHeight: 72,
         title: Column(
-          crossAxisAlignment:
-          CrossAxisAlignment.start,
-
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
               'Emergency Directory',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight:
-                FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-
             Text(
-              widget.location,
-              style: const TextStyle(
-                fontSize: 12,
-                color:
-                Colors.white70,
-              ),
+              'Location: ${widget.location}',
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
       ),
-
-      body: _buildBody(),
-    );
-  }
-
-  // ============================================================
-  // MAIN BODY
-  // ============================================================
-
-  Widget _buildBody() {
-    return RefreshIndicator(
-      onRefresh:
-      _loadEmergencyContacts,
-
-      child: ListView(
-        padding:
-        const EdgeInsets.only(
-          bottom: 24,
+      body: RefreshIndicator(
+        color: AppTheme.coastalBlue,
+        onRefresh: _loadEmergencyContacts,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 30),
+          children: [
+            _buildCountryBanner(),
+            _buildEmergencyNumbersSection(),
+            _buildNearbySection(),
+          ],
         ),
-
-        children: [
-          _buildCountryBanner(),
-
-          _buildEmergencyNumbersSection(),
-
-          _buildNearbySection(),
-        ],
       ),
     );
   }
-
-  // ============================================================
-  // COUNTRY BANNER
-  // ============================================================
 
   Widget _buildCountryBanner() {
     return Container(
       width: double.infinity,
-
-      color:
-      Colors.red.shade50,
-
-      padding:
-      const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 12,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderBlueGrey),
+        boxShadow: const [
+          BoxShadow(color: Color(0x040F172A), blurRadius: 6, offset: Offset(0, 2)),
+        ],
       ),
-
       child: Row(
         children: [
-          const Icon(
-            Icons.public,
-            color: Colors.red,
-            size: 20,
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.public_rounded, color: Color(0xFFDC2626), size: 18),
           ),
-
-          const SizedBox(width: 8),
-
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Emergency numbers for $_resolvedCountry',
-              style: TextStyle(
-                color:
-                Colors.red.shade700,
-                fontWeight:
-                FontWeight.w600,
+              'Emergency Helplines for ${_resolvedCountry.toUpperCase()}',
+              style: const TextStyle(
+                color: AppTheme.textSlatePrimary,
+                fontWeight: FontWeight.bold,
                 fontSize: 13,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -1217,21 +1187,12 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     );
   }
 
-  // ============================================================
-  // EMERGENCY NUMBERS
-  // ============================================================
-
   Widget _buildEmergencyNumbersSection() {
     if (_isLoadingContacts) {
       return const Padding(
-        padding:
-        EdgeInsets.all(24),
-
+        padding: EdgeInsets.all(32),
         child: Center(
-          child:
-          CircularProgressIndicator(
-            color: Colors.red,
-          ),
+          child: CircularProgressIndicator(color: AppTheme.coastalBlue),
         ),
       );
     }
@@ -1239,374 +1200,190 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     if (_contactError.isNotEmpty) {
       return _buildErrorCard(
         message: _contactError,
-        onRetry:
-        _loadEmergencyContacts,
+        onRetry: _loadEmergencyContacts,
       );
     }
 
     return Column(
-      crossAxisAlignment:
-      CrossAxisAlignment.start,
-
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Padding(
-          padding:
-          EdgeInsets.fromLTRB(
-            16,
-            18,
-            16,
-            8,
-          ),
-
+          padding: EdgeInsets.fromLTRB(18, 16, 18, 8),
           child: Text(
-            'Emergency Numbers',
+            'Emergency Helplines',
             style: TextStyle(
-              fontSize: 18,
-              fontWeight:
-              FontWeight.bold,
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textSlatePrimary,
+              letterSpacing: -0.3,
             ),
           ),
         ),
-
-        ..._contacts.map(
-          _buildEmergencyContactCard,
-        ),
+        ..._contacts.map(_buildEmergencyContactCard),
       ],
     );
   }
 
-  Widget _buildEmergencyContactCard(
-      Map<String, dynamic> item,
-      ) {
-    final title =
-        item['title']?.toString() ??
-            'Emergency Service';
+  Widget _buildEmergencyContactCard(Map<String, dynamic> item) {
+    final title = item['title']?.toString() ?? 'Emergency Service';
+    final number = item['number']?.toString() ?? '';
 
-    final number =
-        item['number']?.toString() ??
-            '';
+    IconData icon = Icons.warning_amber_rounded;
+    Color iconColor = const Color(0xFFDC2626);
 
-    IconData icon =
-        Icons.warning_amber_rounded;
-
-    Color iconColor =
-        Colors.red;
-
-    final lowerTitle =
-    title.toLowerCase();
-
+    final lowerTitle = title.toLowerCase();
     if (lowerTitle.contains('police')) {
-      icon =
-          Icons.local_police;
-
-      iconColor =
-          Colors.blue.shade700;
-    } else if (
-    lowerTitle.contains('ambulance') ||
-        lowerTitle.contains('medical')) {
-      icon =
-          Icons.local_hospital;
-
-      iconColor =
-          Colors.green.shade700;
-    } else if (
-    lowerTitle.contains('fire')) {
-      icon =
-          Icons.local_fire_department;
-
-      iconColor =
-          Colors.orange.shade700;
+      icon = Icons.local_police_rounded;
+      iconColor = const Color(0xFF0284C7);
+    } else if (lowerTitle.contains('ambulance') || lowerTitle.contains('medical')) {
+      icon = Icons.local_hospital_rounded;
+      iconColor = AppTheme.coastalBlueDark;
+    } else if (lowerTitle.contains('fire')) {
+      icon = Icons.local_fire_department_rounded;
+      iconColor = const Color(0xFFEA580C);
     }
 
-    return Card(
-      margin:
-      const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 5,
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderBlueGrey),
+        boxShadow: const [
+          BoxShadow(color: Color(0x040F172A), blurRadius: 6, offset: Offset(0, 1)),
+        ],
       ),
-
-      elevation: 2,
-
-      shape:
-      RoundedRectangleBorder(
-        borderRadius:
-        BorderRadius.circular(12),
-      ),
-
       child: ListTile(
-        contentPadding:
-        const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 7,
-        ),
-
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         leading: Container(
           width: 44,
           height: 44,
-
-          decoration:
-          BoxDecoration(
-            color:
-            iconColor.withOpacity(0.1),
-
-            borderRadius:
-            BorderRadius.circular(10),
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
           ),
-
-          child: Icon(
-            icon,
-            color:
-            iconColor,
-            size: 24,
-          ),
+          child: Icon(icon, color: iconColor, size: 24),
         ),
-
         title: Text(
           title,
-          style:
-          const TextStyle(
-            fontWeight:
-            FontWeight.w600,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
             fontSize: 14,
+            color: AppTheme.textSlatePrimary,
           ),
         ),
-
         subtitle: Text(
           number,
           style: TextStyle(
-            color:
-            Colors.grey.shade600,
+            color: Colors.grey.shade600,
             fontSize: 13,
-            letterSpacing:
-            0.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.5,
           ),
         ),
-
-        trailing:
-        ElevatedButton.icon(
-          style:
-          ElevatedButton.styleFrom(
-            backgroundColor:
-            Colors.green.shade600,
-
-            foregroundColor:
-            Colors.white,
-
-            padding:
-            const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 8,
+        trailing: ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.coastalBlue,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
             ),
-
-            shape:
-            RoundedRectangleBorder(
-              borderRadius:
-              BorderRadius.circular(8),
-            ),
+            elevation: 0,
           ),
-
-          onPressed:
-          number.isNotEmpty
-              ? () =>
-              _makeCall(number)
-              : null,
-
-          icon:
-          const Icon(
-            Icons.call,
-            size: 16,
-          ),
-
-          label:
-          const Text(
-            'Call',
-            style:
-            TextStyle(
-              fontSize: 13,
-            ),
-          ),
+          onPressed: number.isNotEmpty ? () => _makeCall(number) : null,
+          icon: const Icon(Icons.call_rounded, size: 16),
+          label: const Text('Call', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
         ),
       ),
     );
   }
 
-  // ============================================================
-  // NEARBY SECTION
-  // ============================================================
-
   Widget _buildNearbySection() {
     return Column(
-      crossAxisAlignment:
-      CrossAxisAlignment.start,
-
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Padding(
-          padding:
-          EdgeInsets.fromLTRB(
-            16,
-            24,
-            16,
-            8,
-          ),
-
+          padding: EdgeInsets.fromLTRB(18, 22, 18, 8),
           child: Text(
             'Nearby Emergency Facilities',
             style: TextStyle(
-              fontSize: 18,
-              fontWeight:
-              FontWeight.bold,
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textSlatePrimary,
+              letterSpacing: -0.3,
             ),
           ),
         ),
-
         Padding(
-          padding:
-          const EdgeInsets.symmetric(
-            horizontal: 12,
-          ),
-
-          child:
-          SizedBox(
-            width:
-            double.infinity,
-
-            child:
-            ElevatedButton.icon(
-              style:
-              ElevatedButton.styleFrom(
-                backgroundColor:
-                Colors.red.shade700,
-
-                foregroundColor:
-                Colors.white,
-
-                padding:
-                const EdgeInsets.symmetric(
-                  vertical: 13,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.coastalBlue,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
                 ),
-
-                shape:
-                RoundedRectangleBorder(
-                  borderRadius:
-                  BorderRadius.circular(
-                    10,
-                  ),
-                ),
+                elevation: 0,
               ),
-
-              onPressed:
-              _isLoadingLocation ||
-                  _isLoadingPlaces
-                  ? null
-                  : _findNearbyEmergencyPlaces,
-
-              icon:
-              _isLoadingLocation ||
-                  _isLoadingPlaces
+              onPressed: _isLoadingLocation || _isLoadingPlaces ? null : _findNearbyEmergencyPlaces,
+              icon: _isLoadingLocation || _isLoadingPlaces
                   ? const SizedBox(
-                width: 18,
-                height: 18,
-                child:
-                CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color:
-                  Colors.white,
-                ),
-              )
-                  : const Icon(
-                Icons.location_on,
-              ),
-
-              label:
-              Text(
-                _isLoadingLocation ||
-                    _isLoadingPlaces
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.near_me_rounded, size: 18),
+              label: Text(
+                _isLoadingLocation || _isLoadingPlaces
                     ? 'Finding Nearby Facilities...'
-                    : 'Find Nearby Emergency Facilities',
+                    : 'Locate Nearby Hospitals & Police',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
           ),
         ),
-
         if (_currentCoordinates != null)
           Padding(
-            padding:
-            const EdgeInsets.fromLTRB(
-              16,
-              10,
-              16,
-              0,
-            ),
-
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
             child: Text(
               'Showing facilities near ${widget.location}',
-              style: TextStyle(
-                color:
-                Colors.grey.shade600,
+              style: const TextStyle(
+                color: AppTheme.textSlateSecondary,
                 fontSize: 12,
               ),
             ),
           ),
-
         if (_locationError.isNotEmpty)
-          _buildErrorCard(
-            message:
-            _locationError,
-            onRetry:
-            _findNearbyEmergencyPlaces,
-          ),
-
+          _buildErrorCard(message: _locationError, onRetry: _findNearbyEmergencyPlaces),
         if (_placesError.isNotEmpty)
-          _buildErrorCard(
-            message:
-            _placesError,
-            onRetry:
-            _findNearbyEmergencyPlaces,
-          ),
-
-        if (!_isLoadingPlaces &&
-            _placesError.isEmpty &&
-            _currentCoordinates != null) ...[
+          _buildErrorCard(message: _placesError, onRetry: _findNearbyEmergencyPlaces),
+        if (!_isLoadingPlaces && _placesError.isEmpty && _currentCoordinates != null) ...[
           _buildFacilityCategory(
-            title:
-            'Nearby Hospitals',
-            icon:
-            Icons.local_hospital,
-            iconColor:
-            Colors.green.shade700,
-            places:
-            _hospitals,
+            title: 'Nearby Hospitals',
+            icon: Icons.local_hospital_rounded,
+            iconColor: AppTheme.coastalBlueDark,
+            places: _hospitals,
           ),
-
           _buildFacilityCategory(
-            title:
-            'Nearby Police Stations',
-            icon:
-            Icons.local_police,
-            iconColor:
-            Colors.blue.shade700,
-            places:
-            _policeStations,
+            title: 'Nearby Police Stations',
+            icon: Icons.local_police_rounded,
+            iconColor: const Color(0xFF0284C7),
+            places: _policeStations,
           ),
-
           _buildFacilityCategory(
-            title:
-            'Nearby Fire Stations',
-            icon:
-            Icons.local_fire_department,
-            iconColor:
-            Colors.orange.shade700,
-            places:
-            _fireStations,
+            title: 'Nearby Fire Stations',
+            icon: Icons.local_fire_department_rounded,
+            iconColor: const Color(0xFFEA580C),
+            places: _fireStations,
           ),
         ],
       ],
     );
   }
-
-  // ============================================================
-  // FACILITY CATEGORY
-  // ============================================================
 
   Widget _buildFacilityCategory({
     required String title,
@@ -1615,194 +1392,115 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     required List<EmergencyPlace> places,
   }) {
     if (places.isEmpty) {
-      return Card(
-        margin:
-        const EdgeInsets.fromLTRB(
-          12,
-          10,
-          12,
-          0,
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.borderBlueGrey),
         ),
-
-        child: ListTile(
-          leading:
-          Icon(
-            icon,
-            color:
-            iconColor,
-          ),
-
-          title:
-          Text(title),
-
-          subtitle:
-          const Text(
-            'No facilities found nearby.',
-          ),
+        child: Row(
+          children: [
+            Icon(icon, color: iconColor, size: 22),
+            const SizedBox(width: 10),
+            Text('No ${title.toLowerCase()} found nearby.', style: const TextStyle(fontSize: 13, color: AppTheme.textSlateSecondary)),
+          ],
         ),
       );
     }
 
     return Column(
-      crossAxisAlignment:
-      CrossAxisAlignment.start,
-
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding:
-          const EdgeInsets.fromLTRB(
-            16,
-            20,
-            16,
-            4,
-          ),
-
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 4),
           child: Row(
             children: [
-              Icon(
-                icon,
-                color:
-                iconColor,
-                size: 21,
-              ),
-
+              Icon(icon, color: iconColor, size: 20),
               const SizedBox(width: 8),
-
               Text(
                 title,
-                style:
-                const TextStyle(
+                style: const TextStyle(
                   fontSize: 15,
-                  fontWeight:
-                  FontWeight.bold,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.textSlatePrimary,
                 ),
               ),
             ],
           ),
         ),
-
-        ...places.map(
-              (place) =>
-              _buildFacilityCard(
-                place,
-                icon,
-                iconColor,
-              ),
-        ),
+        ...places.map((place) => _buildFacilityCard(place, icon, iconColor)),
       ],
     );
   }
 
-  // ============================================================
-  // FACILITY CARD
-  // ============================================================
-
   Widget _buildFacilityCard(
-      EmergencyPlace place,
-      IconData icon,
-      Color iconColor,
-      ) {
-    final distanceKm =
-        place.distance / 1000;
+    EmergencyPlace place,
+    IconData icon,
+    Color iconColor,
+  ) {
+    final distanceKm = place.distance / 1000;
 
-    return Card(
-      margin:
-      const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 5,
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderBlueGrey),
+        boxShadow: const [
+          BoxShadow(color: Color(0x040F172A), blurRadius: 6, offset: Offset(0, 1)),
+        ],
       ),
-
-      elevation: 2,
-
-      shape:
-      RoundedRectangleBorder(
-        borderRadius:
-        BorderRadius.circular(12),
-      ),
-
       child: Padding(
-        padding:
-        const EdgeInsets.all(14),
-
+        padding: const EdgeInsets.all(14),
         child: Column(
-          crossAxisAlignment:
-          CrossAxisAlignment.start,
-
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              crossAxisAlignment:
-              CrossAxisAlignment.start,
-
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 42,
                   height: 42,
-
-                  decoration:
-                  BoxDecoration(
-                    color:
-                    iconColor.withOpacity(
-                      0.1,
-                    ),
-
-                    borderRadius:
-                    BorderRadius.circular(
-                      10,
-                    ),
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-
-                  child: Icon(
-                    icon,
-                    color:
-                    iconColor,
-                  ),
+                  child: Icon(icon, color: iconColor, size: 22),
                 ),
-
                 const SizedBox(width: 12),
-
                 Expanded(
                   child: Column(
-                    crossAxisAlignment:
-                    CrossAxisAlignment.start,
-
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         place.name,
-                        style:
-                        const TextStyle(
-                          fontWeight:
-                          FontWeight.w600,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
                           fontSize: 14,
+                          color: AppTheme.textSlatePrimary,
                         ),
                       ),
-
-                      const SizedBox(
-                        height: 4,
-                      ),
-
+                      const SizedBox(height: 3),
                       Text(
                         place.address,
-                        style:
-                        TextStyle(
-                          color:
-                          Colors.grey.shade600,
-                          fontSize: 12,
+                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: iconColor.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(6),
                         ),
-                      ),
-
-                      const SizedBox(
-                        height: 4,
-                      ),
-
-                      Text(
-                        '${distanceKm.toStringAsFixed(1)} km away',
-                        style:
-                        TextStyle(
-                          color:
-                          iconColor,
-                          fontWeight:
-                          FontWeight.w600,
-                          fontSize: 12,
+                        child: Text(
+                          '${distanceKm.toStringAsFixed(1)} km away',
+                          style: TextStyle(
+                            color: iconColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ],
@@ -1810,65 +1508,36 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
                 ),
               ],
             ),
-
-            const SizedBox(
-              height: 10,
-            ),
-
+            const SizedBox(height: 10),
             Row(
-              mainAxisAlignment:
-              MainAxisAlignment.end,
-
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (place.phone != null &&
-                    place.phone!.isNotEmpty)
+                if (place.phone != null && place.phone!.isNotEmpty)
                   OutlinedButton.icon(
-                    onPressed:
-                        () => _makeCall(
-                      place.phone!,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.coastalBlue,
+                      side: const BorderSide(color: AppTheme.coastalBlue),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
-
-                    icon:
-                    const Icon(
-                      Icons.call,
-                      size: 16,
-                    ),
-
-                    label:
-                    const Text(
-                      'Call',
-                    ),
+                    onPressed: () => _makeCall(place.phone!),
+                    icon: const Icon(Icons.call_rounded, size: 14),
+                    label: const Text('Call', style: TextStyle(fontSize: 12)),
                   ),
-
-                const SizedBox(
-                  width: 8,
-                ),
-
+                const SizedBox(width: 8),
                 ElevatedButton.icon(
-                  style:
-                  ElevatedButton.styleFrom(
-                    backgroundColor:
-                    iconColor,
-                    foregroundColor:
-                    Colors.white,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.coastalBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    elevation: 0,
                   ),
-
-                  onPressed:
-                      () =>
-                      _navigateToPlace(
-                        place,
-                      ),
-
-                  icon:
-                  const Icon(
-                    Icons.directions,
-                    size: 16,
-                  ),
-
-                  label:
-                  const Text(
-                    'Navigate',
-                  ),
+                  onPressed: () => _navigateToPlace(place),
+                  icon: const Icon(Icons.directions_rounded, size: 14),
+                  label: const Text('Navigate', style: TextStyle(fontSize: 12)),
                 ),
               ],
             ),
@@ -1878,55 +1547,28 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     );
   }
 
-  // ============================================================
-  // ERROR CARD
-  // ============================================================
-
   Widget _buildErrorCard({
     required String message,
     required VoidCallback onRetry,
   }) {
-    return Card(
-      margin:
-      const EdgeInsets.all(12),
-
-      child: Padding(
-        padding:
-        const EdgeInsets.all(16),
-
-        child: Column(
-          children: [
-            Text(
-              message,
-              textAlign:
-              TextAlign.center,
-              style:
-              const TextStyle(
-                color:
-                Colors.black54,
-              ),
-            ),
-
-            const SizedBox(
-              height: 10,
-            ),
-
-            TextButton.icon(
-              onPressed:
-              onRetry,
-
-              icon:
-              const Icon(
-                Icons.refresh,
-              ),
-
-              label:
-              const Text(
-                'Retry',
-              ),
-            ),
-          ],
-        ),
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderBlueGrey),
+      ),
+      child: Column(
+        children: [
+          Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded, size: 16, color: AppTheme.coastalBlue),
+            label: const Text('Retry', style: TextStyle(color: AppTheme.coastalBlue)),
+          ),
+        ],
       ),
     );
   }

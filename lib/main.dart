@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/dashboard.dart';
+import 'screens/welcome_screen.dart';
 import 'theme/app_theme.dart';
 import 'services/notification_service.dart';
 
@@ -20,7 +21,10 @@ class TripDashboardApp extends StatelessWidget {
       title: 'Trip Dashboard',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const DashboardScreen(),
+      home: const WelcomeScreen(),
+      routes: {
+        '/home': (_) => const DashboardScreen(),
+      },
     );
   }
 }

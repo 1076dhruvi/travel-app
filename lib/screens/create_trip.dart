@@ -4,6 +4,7 @@ import '../models/trip.dart';
 import '../services/database_service.dart';
 import '../services/image_service.dart';
 import '../services/geocoding_service.dart';
+import '../theme/app_theme.dart';
 
 class CreateTrip extends StatefulWidget {
   final Trip? trip;
@@ -18,28 +19,30 @@ class CreateTrip extends StatefulWidget {
 }
 
 class _CreateTripState extends State<CreateTrip> {
-  final TextEditingController titleController =
-      TextEditingController();
+  final TextEditingController titleController = TextEditingController();
+  final TextEditingController locationController = TextEditingController();
+  final TextEditingController dateController = TextEditingController();
+  final TextEditingController daysController = TextEditingController();
 
-  final TextEditingController locationController =
-      TextEditingController();
-
-  final TextEditingController dateController =
-      TextEditingController();
-
-  final TextEditingController daysController =
-      TextEditingController();
-
-  final GeocodingService geocodingService =
-      GeocodingService();
+  final GeocodingService geocodingService = GeocodingService();
 
   List<Map<String, dynamic>> locationSuggestions = [];
-
   bool isSearchingLocation = false;
-
   int currentStep = 0;
-
   Map<String, dynamic>? selectedLocation;
+  bool isSaving = false;
+
+  // Popular destination presets for fast selection
+  static const List<String> _popularDestinations = [
+    'Goa',
+    'Manali',
+    'Paris',
+    'Tokyo',
+    'Bali',
+    'Dubai',
+    'Rome',
+    'Jaipur',
+  ];
 
   @override
   void initState() {
@@ -49,8 +52,7 @@ class _CreateTripState extends State<CreateTrip> {
       titleController.text = widget.trip!.title;
       locationController.text = widget.trip!.location;
       dateController.text = widget.trip!.date;
-      daysController.text =
-          widget.trip!.days.toString();
+      daysController.text = widget.trip!.days.toString();
 
       // When editing, skip directly to details.
       currentStep = 1;
@@ -65,7 +67,6 @@ class _CreateTripState extends State<CreateTrip> {
     locationController.dispose();
     dateController.dispose();
     daysController.dispose();
-
     super.dispose();
   }
 
@@ -87,8 +88,7 @@ class _CreateTripState extends State<CreateTrip> {
     });
 
     try {
-      final results =
-          await geocodingService.searchPlaces(query);
+      final results = await geocodingService.searchPlaces(query);
 
       if (!mounted) return;
 
@@ -104,7 +104,7 @@ class _CreateTripState extends State<CreateTrip> {
         isSearchingLocation = false;
       });
 
-      print("LOCATION SEARCH ERROR: $e");
+      debugPrint("LOCATION SEARCH ERROR: $e");
     }
   }
 
@@ -115,10 +115,21 @@ class _CreateTripState extends State<CreateTrip> {
   void selectLocation(Map<String, dynamic> place) {
     setState(() {
       selectedLocation = place;
+      locationController.text = place["name"]?.toString() ?? "";
+      if (titleController.text.trim().isEmpty) {
+        titleController.text = "Trip to ${place["name"]}";
+      }
+      locationSuggestions = [];
+    });
+  }
 
-      locationController.text =
-          place["name"]?.toString() ?? "";
-
+  void _selectQuickDestination(String destination) {
+    setState(() {
+      selectedLocation = {"name": destination};
+      locationController.text = destination;
+      if (titleController.text.trim().isEmpty) {
+        titleController.text = "Trip to $destination";
+      }
       locationSuggestions = [];
     });
   }
@@ -128,12 +139,36 @@ class _CreateTripState extends State<CreateTrip> {
   // ------------------------------------------------------------
 
   Future<void> pickDate() async {
-    DateTime? pickedDate =
-        await showDatePicker(
+    DateTime initial = DateTime.now();
+    if (dateController.text.isNotEmpty) {
+      try {
+        final parts = dateController.text.split('/');
+        if (parts.length == 3) {
+          final day = int.parse(parts[0]);
+          final month = int.parse(parts[1]);
+          final year = int.parse(parts[2]);
+          initial = DateTime(year, month, day);
+        }
+      } catch (_) {}
+    }
+
+    DateTime? pickedDate = await showDatePicker(
       context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime.now(),
+      initialDate: initial,
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime(2035),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppTheme.coastalBlue,
+              onPrimary: Colors.white,
+              onSurface: AppTheme.coastalNavyDark,
+            ),
+          ),
+          child: child!,
+        );
+      },
     );
 
     if (pickedDate != null) {
@@ -145,30 +180,28 @@ class _CreateTripState extends State<CreateTrip> {
   }
 
   // ------------------------------------------------------------
-  // NEXT BUTTON
+  // NAVIGATION BETWEEN STEPS
   // ------------------------------------------------------------
 
   void goToDetails() {
     if (locationController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            "Please select a destination first.",
-          ),
+          content: Text("Please enter or select a destination first."),
+          backgroundColor: AppTheme.coastalNavyDark,
         ),
       );
-
       return;
+    }
+
+    if (titleController.text.trim().isEmpty) {
+      titleController.text = "Trip to ${locationController.text.trim()}";
     }
 
     setState(() {
       currentStep = 1;
     });
   }
-
-  // ------------------------------------------------------------
-  // BACK BUTTON
-  // ------------------------------------------------------------
 
   void goBackToLocation() {
     setState(() {
@@ -186,31 +219,27 @@ class _CreateTripState extends State<CreateTrip> {
         dateController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            "Please fill in all trip details.",
-          ),
+          content: Text("Please fill in all trip details."),
+          backgroundColor: AppTheme.coastalNavyDark,
         ),
       );
-
       return;
     }
 
-    int days =
-        int.tryParse(daysController.text) ?? 1;
+    int days = int.tryParse(daysController.text) ?? 1;
+    if (days < 1) days = 1;
 
-    if (days < 1) {
-      days = 1;
-    }
+    setState(() {
+      isSaving = true;
+    });
 
     String? imageUrl;
-
     try {
-      imageUrl =
-          await ImageService().getCoverImage(
-        locationController.text,
+      imageUrl = await ImageService().getCoverImage(
+        locationController.text.trim(),
       );
     } catch (e) {
-      print("IMAGE ERROR: $e");
+      debugPrint("IMAGE ERROR: $e");
     }
 
     final trip = Trip(
@@ -219,33 +248,30 @@ class _CreateTripState extends State<CreateTrip> {
       location: locationController.text.trim(),
       date: dateController.text.trim(),
       days: days,
-      coverImage: imageUrl,
+      coverImage: imageUrl ?? widget.trip?.coverImage,
     );
 
     try {
       if (widget.trip == null) {
         await DatabaseService().insertTrip(trip);
-
-        print("TRIP CREATED");
       } else {
         await DatabaseService().updateTrip(trip);
-
-        print("TRIP UPDATED");
       }
 
       if (!mounted) return;
-
       Navigator.pop(context, true);
     } catch (e) {
-      print("SAVE TRIP ERROR: $e");
-
+      debugPrint("SAVE TRIP ERROR: $e");
       if (!mounted) return;
+
+      setState(() {
+        isSaving = false;
+      });
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            "Could not save trip. Please try again.",
-          ),
+          content: Text("Could not save trip. Please try again."),
+          backgroundColor: Colors.redAccent,
         ),
       );
     }
@@ -260,43 +286,50 @@ class _CreateTripState extends State<CreateTrip> {
     final isEditing = widget.trip != null;
 
     return Scaffold(
-      backgroundColor:
-          const Color(0xFFF6F7FB),
-
+      backgroundColor: AppTheme.surfaceBlueGrey,
       appBar: AppBar(
         elevation: 0,
+        backgroundColor: AppTheme.coastalNavyDark,
+        foregroundColor: Colors.white,
         centerTitle: true,
-
-        title: Text(
-          isEditing
-              ? "Edit Trip"
-              : currentStep == 0
-                  ? "Create Trip"
-                  : "Trip Details",
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            if (currentStep == 1 && !isEditing) {
+              goBackToLocation();
+            } else {
+              Navigator.pop(context);
+            }
+          },
         ),
-
-        flexibleSpace: Container(
-          decoration:
-              const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Color(0xFF7C4DFF),
-                Color(0xFFB388FF),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+        title: Column(
+          children: [
+            Text(
+              isEditing
+                  ? "Edit Trip"
+                  : currentStep == 0
+                      ? "Plan New Trip"
+                      : "Trip Details",
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                letterSpacing: -0.3,
+              ),
             ),
-          ),
+            if (!isEditing)
+              Text(
+                currentStep == 0 ? "Step 1 of 2: Destination" : "Step 2 of 2: Details",
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.75),
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+          ],
         ),
       ),
-
       body: AnimatedSwitcher(
-        duration:
-            const Duration(milliseconds: 300),
-
+        duration: const Duration(milliseconds: 250),
         child: currentStep == 0
             ? _buildLocationStep()
             : _buildDetailsStep(),
@@ -305,249 +338,226 @@ class _CreateTripState extends State<CreateTrip> {
   }
 
   // ============================================================
-  // STEP 1 — LOCATION
+  // STEP 1 — DESTINATION SEARCH
   // ============================================================
 
   Widget _buildLocationStep() {
     return SingleChildScrollView(
       key: const ValueKey("location"),
-
-      padding: const EdgeInsets.fromLTRB(
-        20,
-        35,
-        20,
-        30,
-      ),
-
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 36),
       child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
-
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // TOP ICON
+          // HERO ICON & PROMPT
           Center(
             child: Container(
-              width: 75,
-              height: 75,
-
+              width: 72,
+              height: 72,
               decoration: BoxDecoration(
-                color:
-                    const Color(0xFF7C4DFF)
-                        .withOpacity(0.1),
-
+                color: AppTheme.coastalBlueLight,
                 shape: BoxShape.circle,
+                border: Border.all(
+                  color: AppTheme.coastalBlue.withValues(alpha: 0.2),
+                  width: 1.5,
+                ),
               ),
-
               child: const Icon(
-                Icons.flight_takeoff,
-                size: 38,
-                color: Color(0xFF7C4DFF),
+                Icons.travel_explore_rounded,
+                size: 36,
+                color: AppTheme.coastalBlue,
               ),
             ),
           ),
-
-          const SizedBox(height: 25),
-
+          const SizedBox(height: 18),
           const Center(
             child: Text(
               "Where are you going?",
               textAlign: TextAlign.center,
-
               style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.coastalNavyDark,
+                letterSpacing: -0.5,
               ),
             ),
           ),
-
-          const SizedBox(height: 8),
-
+          const SizedBox(height: 6),
           const Center(
             child: Text(
-              "Search for a city or destination",
+              "Search any city, region, or iconic travel spot",
               textAlign: TextAlign.center,
-
               style: TextStyle(
-                fontSize: 15,
-                color: Colors.black54,
+                fontSize: 14,
+                color: AppTheme.textCoastalSecondary,
               ),
             ),
           ),
+          const SizedBox(height: 28),
 
-          const SizedBox(height: 35),
-
-          // SEARCH BAR
+          // SEARCH INPUT BOX
           Container(
             decoration: BoxDecoration(
               color: Colors.white,
-
-              borderRadius:
-                  BorderRadius.circular(18),
-
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selectedLocation != null
+                    ? AppTheme.coastalBlue
+                    : AppTheme.borderBlueGrey,
+                width: 1.5,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color:
-                      Colors.black.withOpacity(0.07),
-                  blurRadius: 15,
-                  offset: const Offset(0, 6),
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
                 ),
               ],
             ),
-
             child: TextField(
               controller: locationController,
-
               onChanged: (value) {
-                // If user changes the selected
-                // location, clear previous selection.
                 if (selectedLocation != null) {
                   setState(() {
                     selectedLocation = null;
                   });
                 }
-
                 searchLocations(value);
               },
-
               style: const TextStyle(
                 fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.coastalNavyDark,
               ),
-
-              decoration:
-                  InputDecoration(
-                prefixIcon:
-                    const Icon(
-                  Icons.search,
-                  color: Color(0xFF7C4DFF),
-                  size: 28,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: AppTheme.coastalBlue,
+                  size: 24,
                 ),
-
-                suffixIcon:
-                    isSearchingLocation
-                        ? const Padding(
-                            padding:
-                                EdgeInsets.all(15),
-
-                            child:
-                                SizedBox(
-                              width: 18,
-                              height: 18,
-
-                              child:
-                                  CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color:
-                                    Color(0xFF7C4DFF),
-                              ),
+                suffixIcon: isSearchingLocation
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.coastalBlue,
+                          ),
+                        ),
+                      )
+                    : locationController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppTheme.textCoastalMuted,
+                              size: 20,
                             ),
+                            onPressed: () {
+                              setState(() {
+                                locationController.clear();
+                                locationSuggestions = [];
+                                selectedLocation = null;
+                              });
+                            },
                           )
-                        : locationController
-                                .text
-                                .isNotEmpty
-                            ? IconButton(
-                                icon:
-                                    const Icon(
-                                  Icons.close,
-                                  color:
-                                      Colors.grey,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    locationController
-                                        .clear();
-
-                                    locationSuggestions =
-                                        [];
-
-                                    selectedLocation =
-                                        null;
-                                  });
-                                },
-                              )
-                            : null,
-
-                hintText:
-                    "Search your destination",
-
-                hintStyle:
-                    const TextStyle(
-                  color: Colors.grey,
+                        : null,
+                hintText: "Enter destination (e.g. Paris, Goa, Tokyo)",
+                hintStyle: const TextStyle(
+                  color: AppTheme.textCoastalMuted,
+                  fontSize: 14,
+                  fontWeight: FontWeight.normal,
                 ),
-
-                border:
-                    InputBorder.none,
-
-                contentPadding:
-                    const EdgeInsets.symmetric(
-                  vertical: 20,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  vertical: 18,
+                  horizontal: 16,
                 ),
               ),
             ),
           ),
 
-          // SEARCH RESULTS
-          if (locationSuggestions.isNotEmpty)
-            _buildSearchResults(),
+          // SEARCH SUGGESTIONS LIST
+          if (locationSuggestions.isNotEmpty) _buildSearchResults(),
 
-          const SizedBox(height: 30),
-
-          // SELECTED LOCATION
-          if (selectedLocation != null)
+          // SELECTED LOCATION CARD
+          if (selectedLocation != null) ...[
+            const SizedBox(height: 20),
             _buildSelectedLocation(),
+          ],
 
-          const SizedBox(height: 30),
+          // POPULAR DESTINATIONS SHORTCUTS
+          if (locationSuggestions.isEmpty && selectedLocation == null) ...[
+            const SizedBox(height: 32),
+            const Text(
+              "POPULAR DESTINATIONS",
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: AppTheme.textCoastalMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _popularDestinations.map((city) {
+                return ActionChip(
+                  label: Text(city),
+                  avatar: const Icon(
+                    Icons.location_on_outlined,
+                    size: 14,
+                    color: AppTheme.coastalBlue,
+                  ),
+                  backgroundColor: Colors.white,
+                  surfaceTintColor: Colors.transparent,
+                  side: const BorderSide(
+                    color: AppTheme.borderBlueGrey,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  labelStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.coastalNavyDark,
+                  ),
+                  onPressed: () => _selectQuickDestination(city),
+                );
+              }).toList(),
+            ),
+          ],
 
-          // NEXT BUTTON
+          const SizedBox(height: 36),
+
+          // CONTINUE BUTTON
           SizedBox(
             width: double.infinity,
-            height: 56,
-
+            height: 52,
             child: ElevatedButton(
-              onPressed:
-                  locationController.text
-                          .trim()
-                          .isEmpty
-                      ? null
-                      : goToDetails,
-
-              style:
-                  ElevatedButton.styleFrom(
-                backgroundColor:
-                    const Color(0xFF7C4DFF),
-
-                disabledBackgroundColor:
-                    Colors.grey.shade300,
-
+              onPressed: locationController.text.trim().isEmpty ? null : goToDetails,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.coastalBlue,
+                disabledBackgroundColor: AppTheme.borderBlueGrey,
+                foregroundColor: Colors.white,
                 elevation: 0,
-
-                shape:
-                    RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
-
               child: const Row(
-                mainAxisAlignment:
-                    MainAxisAlignment.center,
-
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    "Next",
+                    "Continue to Details",
                     style: TextStyle(
-                      fontSize: 17,
-                      fontWeight:
-                          FontWeight.bold,
-                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-
                   SizedBox(width: 8),
-
-                  Icon(
-                    Icons.arrow_forward,
-                    color: Colors.white,
-                  ),
+                  Icon(Icons.arrow_forward_rounded, size: 18),
                 ],
               ),
             ),
@@ -563,90 +573,64 @@ class _CreateTripState extends State<CreateTrip> {
 
   Widget _buildSearchResults() {
     return Container(
-      margin:
-          const EdgeInsets.only(top: 12),
-
+      margin: const EdgeInsets.only(top: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-
-        borderRadius:
-            BorderRadius.circular(18),
-
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderBlueGrey),
         boxShadow: [
           BoxShadow(
-            color:
-                Colors.black.withOpacity(0.07),
-            blurRadius: 15,
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 14,
             offset: const Offset(0, 6),
           ),
         ],
       ),
-
       child: ListView.separated(
         shrinkWrap: true,
-
-        physics:
-            const NeverScrollableScrollPhysics(),
-
-        itemCount:
-            locationSuggestions.length,
-
-        separatorBuilder:
-            (context, index) =>
-                const Divider(
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: locationSuggestions.length,
+        separatorBuilder: (context, index) => const Divider(
           height: 1,
-          indent: 65,
+          color: AppTheme.borderBlueGreyLight,
+          indent: 54,
         ),
-
-        itemBuilder:
-            (context, index) {
-          final place =
-              locationSuggestions[index];
+        itemBuilder: (context, index) {
+          final place = locationSuggestions[index];
+          final name = place["name"]?.toString() ?? "";
 
           return ListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 5,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 4,
             ),
-
             leading: Container(
-              width: 42,
-              height: 42,
-
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color:
-                    const Color(0xFF7C4DFF)
-                        .withOpacity(0.1),
-
-                borderRadius:
-                    BorderRadius.circular(12),
+                color: AppTheme.coastalBlueLight,
+                borderRadius: BorderRadius.circular(10),
               ),
-
               child: const Icon(
-                Icons.location_on,
-                color: Color(0xFF7C4DFF),
+                Icons.place_rounded,
+                color: AppTheme.coastalBlue,
+                size: 20,
               ),
             ),
-
             title: Text(
-              place["name"] ?? "",
+              name,
               style: const TextStyle(
                 fontWeight: FontWeight.w600,
-                fontSize: 15,
+                fontSize: 14,
+                color: AppTheme.coastalNavyDark,
               ),
             ),
-
-            trailing:
-                const Icon(
-              Icons.arrow_forward_ios,
-              size: 15,
-              color: Colors.grey,
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppTheme.textCoastalMuted,
             ),
-
-            onTap: () {
-              selectLocation(place);
-            },
+            onTap: () => selectLocation(place),
           );
         },
       ),
@@ -660,75 +644,56 @@ class _CreateTripState extends State<CreateTrip> {
   Widget _buildSelectedLocation() {
     return Container(
       width: double.infinity,
-
-      padding:
-          const EdgeInsets.all(18),
-
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color:
-            const Color(0xFF7C4DFF)
-                .withOpacity(0.08),
-
-        borderRadius:
-            BorderRadius.circular(18),
-
+        color: AppTheme.coastalBlueLight.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color:
-              const Color(0xFF7C4DFF)
-                  .withOpacity(0.2),
+          color: AppTheme.coastalBlue.withValues(alpha: 0.3),
         ),
       ),
-
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
-
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
-              color:
-                  const Color(0xFF7C4DFF),
-              borderRadius:
-                  BorderRadius.circular(14),
+              color: AppTheme.coastalBlue,
+              borderRadius: BorderRadius.circular(12),
             ),
-
             child: const Icon(
-              Icons.check,
+              Icons.check_rounded,
               color: Colors.white,
+              size: 22,
             ),
           ),
-
           const SizedBox(width: 14),
-
           Expanded(
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
-
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  "Destination selected",
+                  "Selected Destination",
                   style: TextStyle(
-                    color:
-                        Colors.black54,
-                    fontSize: 13,
+                    color: AppTheme.coastalBlueDark,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-
-                const SizedBox(height: 3),
-
+                const SizedBox(height: 2),
                 Text(
                   locationController.text,
                   style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight:
-                        FontWeight.bold,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.coastalNavyDark,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-
           IconButton(
             onPressed: () {
               setState(() {
@@ -736,11 +701,10 @@ class _CreateTripState extends State<CreateTrip> {
                 selectedLocation = null;
               });
             },
-
             icon: const Icon(
               Icons.edit_outlined,
-              color:
-                  Color(0xFF7C4DFF),
+              color: AppTheme.coastalBlue,
+              size: 20,
             ),
           ),
         ],
@@ -755,207 +719,260 @@ class _CreateTripState extends State<CreateTrip> {
   Widget _buildDetailsStep() {
     return SingleChildScrollView(
       key: const ValueKey("details"),
-
-      padding:
-          const EdgeInsets.fromLTRB(
-        20,
-        25,
-        20,
-        30,
-      ),
-
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
       child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
-
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // BACK
-          TextButton.icon(
-            onPressed:
-                goBackToLocation,
-
-            icon: const Icon(
-              Icons.arrow_back,
-              color:
-                  Color(0xFF7C4DFF),
+          // DESTINATION SUMMARY PILL
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.borderBlueGrey),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.coastalBlueLight,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.flight_takeoff_rounded,
+                    color: AppTheme.coastalBlue,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "DESTINATION",
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textCoastalMuted,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        locationController.text,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.coastalNavyDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.trip == null)
+                  TextButton.icon(
+                    onPressed: goBackToLocation,
+                    icon: const Icon(Icons.edit_outlined, size: 14),
+                    label: const Text(
+                      "Change",
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.coastalBlue,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+              ],
+            ),
+          ),
 
-            label: const Text(
-              "Change destination",
-              style: TextStyle(
-                color:
-                    Color(0xFF7C4DFF),
-                fontWeight:
-                    FontWeight.w600,
+          const SizedBox(height: 24),
+          const Text(
+            "Trip Information",
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.coastalNavyDark,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            "Give your adventure a name, set your departure, and duration.",
+            style: TextStyle(
+              color: AppTheme.textCoastalSecondary,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // TRIP NAME FIELD
+          _buildField(
+            controller: titleController,
+            label: "Trip Name",
+            hint: "e.g., Summer in Tokyo, Goa Weekend",
+            icon: Icons.title_rounded,
+          ),
+
+          const SizedBox(height: 18),
+
+          // DEPARTURE DATE PICKER
+          GestureDetector(
+            onTap: pickDate,
+            child: AbsorbPointer(
+              child: _buildField(
+                controller: dateController,
+                label: "Departure Date",
+                hint: "Select starting date",
+                icon: Icons.calendar_today_rounded,
+                suffixIcon: Icons.edit_calendar_outlined,
               ),
             ),
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 18),
 
-          const Text(
-            "Trip Details",
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-            ),
+          // TRIP DURATION (DAYS)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _buildField(
+                  controller: daysController,
+                  label: "Duration (Days)",
+                  hint: "e.g. 3",
+                  icon: Icons.schedule_rounded,
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Stepper buttons for convenience
+              Container(
+                height: 62,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.borderBlueGrey),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.remove, color: AppTheme.coastalBlue),
+                      onPressed: () {
+                        int cur = int.tryParse(daysController.text) ?? 1;
+                        if (cur > 1) {
+                          setState(() {
+                            daysController.text = (cur - 1).toString();
+                          });
+                        }
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add, color: AppTheme.coastalBlue),
+                      onPressed: () {
+                        int cur = int.tryParse(daysController.text) ?? 1;
+                        setState(() {
+                          daysController.text = (cur + 1).toString();
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 20),
 
-          const Text(
-            "Tell us a little more about your trip.",
-            style: TextStyle(
-              color: Colors.black54,
-              fontSize: 15,
-            ),
-          ),
-
-          const SizedBox(height: 25),
-
-          // DESTINATION CARD
+          // SMART IMAGE NOTE
           Container(
-            padding:
-                const EdgeInsets.all(16),
-
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: Colors.white,
-
-              borderRadius:
-                  BorderRadius.circular(16),
-
-              boxShadow: [
-                BoxShadow(
-                  color:
-                      Colors.black.withOpacity(0.05),
-                  blurRadius: 10,
-                  offset:
-                      const Offset(0, 4),
-                ),
-              ],
+              color: AppTheme.coastalBlueLight.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.coastalBlue.withValues(alpha: 0.2)),
             ),
-
-            child: Row(
+            child: const Row(
               children: [
-                const Icon(
-                  Icons.location_on,
-                  color:
-                      Color(0xFF7C4DFF),
+                Icon(
+                  Icons.auto_awesome,
+                  size: 18,
+                  color: AppTheme.coastalBlue,
                 ),
-
-                const SizedBox(width: 12),
-
+                SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment:
-                        CrossAxisAlignment.start,
-
-                    children: [
-                      const Text(
-                        "Destination",
-                        style:
-                            TextStyle(
-                          color:
-                              Colors.black54,
-                          fontSize: 12,
-                        ),
-                      ),
-
-                      const SizedBox(height: 3),
-
-                      Text(
-                        locationController.text,
-                        style:
-                            const TextStyle(
-                          fontSize: 16,
-                          fontWeight:
-                              FontWeight.bold,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    "Scenic cover photography will be curated automatically for this destination.",
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.coastalBlueDark,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 25),
+          const SizedBox(height: 32),
 
-          _buildField(
-            controller:
-                titleController,
-            label: "Trip Name",
-            icon:
-                Icons.edit_outlined,
-          ),
-
-          const SizedBox(height: 16),
-
-          GestureDetector(
-            onTap: pickDate,
-
-            child: AbsorbPointer(
-              child: _buildField(
-                controller:
-                    dateController,
-                label:
-                    "Start Date",
-                icon:
-                    Icons.calendar_month,
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          _buildField(
-            controller:
-                daysController,
-            label:
-                "Number of Days",
-            icon:
-                Icons.date_range,
-            keyboardType:
-                TextInputType.number,
-          ),
-
-          const SizedBox(height: 35),
-
-          // CREATE TRIP
+          // SAVE / UPDATE BUTTON
           SizedBox(
             width: double.infinity,
-            height: 56,
-
+            height: 52,
             child: ElevatedButton(
-              onPressed: saveTrip,
-
-              style:
-                  ElevatedButton.styleFrom(
-                backgroundColor:
-                    const Color(0xFF7C4DFF),
-
+              onPressed: isSaving ? null : saveTrip,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.coastalBlue,
+                disabledBackgroundColor: AppTheme.coastalBlue.withValues(alpha: 0.6),
+                foregroundColor: Colors.white,
                 elevation: 0,
-
-                shape:
-                    RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
-
-              child: Text(
-                widget.trip == null
-                    ? "Create Trip"
-                    : "Update Trip",
-
-                style:
-                    const TextStyle(
-                  fontSize: 17,
-                  fontWeight:
-                      FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
+              child: isSaving
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          widget.trip == null
+                              ? Icons.flight_takeoff_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          widget.trip == null ? "Create Adventure" : "Update Trip Details",
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
             ),
           ),
         ],
@@ -964,57 +981,67 @@ class _CreateTripState extends State<CreateTrip> {
   }
 
   // ============================================================
-  // COMMON FIELD
+  // COMMON INPUT FIELD
   // ============================================================
 
   Widget _buildField({
     required TextEditingController controller,
     required String label,
+    required String hint,
     required IconData icon,
-    TextInputType keyboardType =
-        TextInputType.text,
+    IconData? suffixIcon,
+    TextInputType keyboardType = TextInputType.text,
   }) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-
-        borderRadius:
-            BorderRadius.circular(16),
-
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderBlueGrey),
         boxShadow: [
           BoxShadow(
-            color:
-                Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset:
-                const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
-
       child: TextField(
         controller: controller,
-
-        keyboardType:
-            keyboardType,
-
-        decoration:
-            InputDecoration(
+        keyboardType: keyboardType,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: AppTheme.coastalNavyDark,
+        ),
+        decoration: InputDecoration(
           prefixIcon: Icon(
             icon,
-            color:
-                const Color(0xFF7C4DFF),
+            color: AppTheme.coastalBlue,
+            size: 22,
           ),
-
+          suffixIcon: suffixIcon != null
+              ? Icon(
+                  suffixIcon,
+                  color: AppTheme.textCoastalMuted,
+                  size: 20,
+                )
+              : null,
           labelText: label,
-
-          border:
-              InputBorder.none,
-
-          contentPadding:
-              const EdgeInsets.symmetric(
+          labelStyle: const TextStyle(
+            color: AppTheme.textCoastalSecondary,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+          hintText: hint,
+          hintStyle: const TextStyle(
+            color: AppTheme.textCoastalMuted,
+            fontSize: 13,
+            fontWeight: FontWeight.normal,
+          ),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
-            vertical: 18,
+            vertical: 14,
           ),
         ),
       ),

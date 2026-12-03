@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/note.dart';
+import '../theme/app_theme.dart';
 
 class NoteItem extends StatelessWidget {
   final Note note;
@@ -17,39 +18,45 @@ class NoteItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final noteColor = Color(note.color);
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: Colors.white,
-          width: 1.5,
+          color: note.isPinned ? AppTheme.coastalBlue : AppTheme.borderBlueGrey,
+          width: note.isPinned ? 1.5 : 1.0,
         ),
-        boxShadow: [
+        boxShadow: const [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
-            blurRadius: 5,
-            offset: const Offset(0, 2),
+            color: Color(0x060F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
           ),
         ],
       ),
       child: IntrinsicHeight(
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Left color strip indicator
             Container(
-              width: 4,
+              width: 5,
               decoration: BoxDecoration(
-                color: Color(note.color),
+                color: noteColor,
                 borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(14),
-                  bottomLeft: Radius.circular(14),
+                  topLeft: Radius.circular(16),
+                  bottomLeft: Radius.circular(16),
                 ),
               ),
             ),
+
+            // Note body
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -60,93 +67,108 @@ class NoteItem extends StatelessWidget {
                           child: Text(
                             note.title,
                             style: const TextStyle(
-                              color: Colors.black87,
-                              fontSize: 16,
+                              color: AppTheme.textSlatePrimary,
+                              fontSize: 15,
                               fontWeight: FontWeight.bold,
+                              letterSpacing: -0.2,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        const SizedBox(width: 8),
 
-                        // Pin
+                        // Pin Action
                         IconButton(
                           onPressed: onPin,
+                          tooltip: note.isPinned ? "Unpin Note" : "Pin Note",
                           icon: Icon(
                             note.isPinned
-                                ? Icons.push_pin
+                                ? Icons.push_pin_rounded
                                 : Icons.push_pin_outlined,
                             color: note.isPinned
-                                ? Colors.deepPurple
-                                : Colors.black54,
-                            size: 20,
+                                ? AppTheme.coastalBlue
+                                : AppTheme.textCoastalMuted,
+                            size: 18,
                           ),
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                         ),
+                        const SizedBox(width: 10),
 
-                        const SizedBox(width: 12),
-
-                        // Edit
+                        // Edit Action
                         IconButton(
                           onPressed: onEdit,
+                          tooltip: "Edit Note",
                           icon: const Icon(
                             Icons.edit_outlined,
-                            color: Colors.black54,
-                            size: 20,
+                            color: AppTheme.textCoastalMuted,
+                            size: 18,
                           ),
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                         ),
+                        const SizedBox(width: 10),
 
-                        const SizedBox(width: 12),
-
-                        // Delete
+                        // Delete Action
                         IconButton(
                           onPressed: onDelete,
+                          tooltip: "Delete Note",
                           icon: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.black54,
-                            size: 21,
+                            Icons.delete_outline_rounded,
+                            color: Colors.redAccent,
+                            size: 18,
                           ),
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 6),
-
                     Text(
                       note.content,
                       style: const TextStyle(
-                        color: Colors.black54,
-                        fontSize: 15,
-                        height: 1.45,
+                        color: AppTheme.textSlateSecondary,
+                        fontSize: 13,
+                        height: 1.4,
                       ),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
                     ),
-
                     const SizedBox(height: 10),
-
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        if (note.isPinned)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 8),
-                            child: Icon(
-                              Icons.push_pin,
-                              color: Colors.deepPurple,
-                              size: 16,
-                            ),
-                          ),
-
-                        const Spacer(),
-
                         Text(
                           note.timestamp,
                           style: const TextStyle(
-                            color: Colors.black45,
-                            fontSize: 12,
+                            color: AppTheme.textCoastalMuted,
+                            fontSize: 11,
                           ),
                         ),
+                        if (note.reminderTime != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.coastalBlueLight,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.notifications_active_rounded, size: 11, color: AppTheme.coastalBlueDark),
+                                SizedBox(width: 4),
+                                Text(
+                                  "Reminder Set",
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.coastalBlueDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ],

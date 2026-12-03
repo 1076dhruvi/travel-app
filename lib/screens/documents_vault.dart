@@ -1,14 +1,15 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:path/path.dart' as path;
 import 'package:flutter_pdfview/flutter_pdfview.dart';
 import '../models/document.dart';
 import '../services/database_service.dart';
 import '../services/encryption_service.dart';
-import 'dart:typed_data';
+import '../theme/app_theme.dart';
+
 // ─────────────────────────────────────────────────────────────
-// 🔐 DOCUMENTS VAULT SCREEN
+// 🔐 DOCUMENTS VAULT SCREEN (COASTAL BLUE REDESIGN)
 // ─────────────────────────────────────────────────────────────
 
 class DocumentsVault extends StatefulWidget {
@@ -62,7 +63,6 @@ class _DocumentsVaultState extends State<DocumentsVault> {
 
       Uint8List? bytes = file.bytes;
 
-      // 🔥 FIX: fallback if bytes is null
       if (bytes == null && file.path != null) {
         bytes = await File(file.path!).readAsBytes();
       }
@@ -74,9 +74,7 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       final ext = file.extension ?? 'file';
       final fileType = (ext == 'pdf') ? 'pdf' : 'image';
 
-      // 🔥 NEW: use bytes-based encryption
-      final encryptedPath =
-      await _encryption.encryptAndSaveBytes(
+      final encryptedPath = await _encryption.encryptAndSaveBytes(
         bytes,
         file.name,
         widget.tripId.toString(),
@@ -97,8 +95,8 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text("✅ Document uploaded successfully"),
-            backgroundColor: Colors.green,
+            content: Text("Document encrypted and stored securely"),
+            backgroundColor: Color(0xFF0F766E),
           ),
         );
       }
@@ -108,13 +106,15 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("❌ Upload failed: $e"),
-            backgroundColor: Colors.red,
+            content: Text("Upload failed: $e"),
+            backgroundColor: Colors.redAccent,
           ),
         );
       }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -154,8 +154,8 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("❌ Could not open: $e"),
-            backgroundColor: Colors.red,
+            content: Text("Could not open: $e"),
+            backgroundColor: Colors.redAccent,
           ),
         );
       }
@@ -167,17 +167,16 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text("Delete Document"),
-        content:
-        Text("Delete '${doc.originalName}'? This cannot be undone."),
+        content: Text("Permanently delete '${doc.originalName}'? This action cannot be undone."),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text("Cancel"),
           ),
-          TextButton(
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child:
-            const Text("Delete", style: TextStyle(color: Colors.red)),
+            child: const Text("Delete", style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -193,40 +192,43 @@ class _DocumentsVaultState extends State<DocumentsVault> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("🗑️ Document deleted")),
+        const SnackBar(content: Text("Document removed from vault")),
       );
     }
   }
 
   IconData _getDocIcon(String fileType) =>
-      fileType == 'pdf' ? Icons.picture_as_pdf : Icons.image;
+      fileType == 'pdf' ? Icons.picture_as_pdf_rounded : Icons.image_rounded;
 
   Color _getDocColor(String fileType) =>
-      fileType == 'pdf' ? Colors.redAccent : Colors.blueAccent;
+      fileType == 'pdf' ? const Color(0xFFDC2626) : AppTheme.coastalBlue;
 
   String _formatDate(DateTime dt) =>
-      "${dt.day}/${dt.month}/${dt.year}";
+      "${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}";
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1A1A2E),
+      backgroundColor: AppTheme.surfaceBlueGrey,
       appBar: AppBar(
-        backgroundColor: Colors.deepPurple,
+        backgroundColor: AppTheme.coastalNavyDark,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("Documents Vault",
-                style:
-                TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            Text(widget.tripTitle,
-                style:
-                const TextStyle(fontSize: 12, color: Colors.white70)),
+            const Text(
+              "Documents Vault",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              widget.tripTitle,
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+              overflow: TextOverflow.ellipsis,
+            ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.add_circle_outline, size: 28),
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 24),
             tooltip: "Upload Document",
             onPressed: _pickAndUploadDocument,
           ),
@@ -234,135 +236,232 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       ),
       body: _isLoading
           ? const Center(
-          child:
-          CircularProgressIndicator(color: Colors.purpleAccent))
-          : _documents.isEmpty
-          ? _buildEmptyState()
-          : _buildDocumentList(),
+              child: CircularProgressIndicator(color: AppTheme.coastalBlue),
+            )
+          : Column(
+              children: [
+                // ── Vault Encryption Status Header ────────────────
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      bottom: BorderSide(color: AppTheme.borderBlueGrey),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F766E).withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.verified_user_rounded,
+                          color: Color(0xFF0F766E),
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "AES-256 Encrypted Offline Vault",
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.textSlatePrimary,
+                              ),
+                            ),
+                            SizedBox(height: 1),
+                            Text(
+                              "Passports, tickets, and IDs stored safely on this device",
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.textSlateSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // ── Documents List or Empty State ─────────────────
+                Expanded(
+                  child: _documents.isEmpty
+                      ? _buildEmptyState()
+                      : _buildDocumentList(),
+                ),
+              ],
+            ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _pickAndUploadDocument,
-        backgroundColor: Colors.orangeAccent,
-        icon: const Icon(Icons.upload_file),
-        label: const Text("Upload"),
+        backgroundColor: AppTheme.coastalBlue,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.upload_file_rounded, size: 20),
+        label: const Text(
+          "Upload Document",
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
       ),
     );
   }
 
   Widget _buildEmptyState() {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.lock_outline, size: 80, color: Colors.white24),
-          const SizedBox(height: 20),
-          const Text(
-            "No Documents Yet",
-            style: TextStyle(
-                color: Colors.white60,
-                fontSize: 22,
-                fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            "Upload passports, visas, tickets\nand more. All encrypted. 🔐",
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white38, fontSize: 14),
-          ),
-          const SizedBox(height: 30),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.deepPurple,
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 30, vertical: 14),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: const BoxDecoration(
+                color: AppTheme.coastalBlueLight,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.lock_outline_rounded,
+                size: 52,
+                color: AppTheme.coastalBlue,
+              ),
             ),
-            onPressed: _pickAndUploadDocument,
-            icon: const Icon(Icons.upload_file),
-            label: const Text("Upload First Document",
-                style: TextStyle(fontSize: 16)),
-          ),
-        ],
+            const SizedBox(height: 20),
+            const Text(
+              "No Documents Yet",
+              style: TextStyle(
+                color: AppTheme.textSlatePrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              "Securely store your passports, boarding passes, hotel bookings, and travel insurance offline.",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppTheme.textSlateSecondary,
+                fontSize: 13,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.coastalBlue,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: _pickAndUploadDocument,
+              icon: const Icon(Icons.upload_file_rounded, size: 18),
+              label: const Text(
+                "Upload First Document",
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildDocumentList() {
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 85),
       itemCount: _documents.length,
       itemBuilder: (context, index) {
         final doc = _documents[index];
+        final docColor = _getDocColor(doc.fileType);
+
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF16213E), Color(0xFF0F3460)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            color: Colors.white,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white12),
+            border: Border.all(color: AppTheme.borderBlueGrey),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x060F172A),
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              ),
+            ],
           ),
           child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16, vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(
-              width: 48,
-              height: 48,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
-                color: _getDocColor(doc.fileType).withOpacity(0.15),
+                color: docColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(_getDocIcon(doc.fileType),
-                  color: _getDocColor(doc.fileType), size: 28),
+              child: Icon(_getDocIcon(doc.fileType), color: docColor, size: 24),
             ),
             title: Text(
               doc.originalName,
               style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w600),
+                color: AppTheme.textSlatePrimary,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.lock, size: 12, color: Colors.greenAccent),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        "AES-256 Encrypted",
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.greenAccent.shade400,
-                          fontSize: 11,
-                        ),
-                      ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F766E).withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _formatDate(doc.uploadedAt),
-                  style: const TextStyle(color: Colors.white38, fontSize: 11),
-                ),
-              ],
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.lock_rounded, size: 10, color: Color(0xFF0F766E)),
+                        SizedBox(width: 3),
+                        Text(
+                          "Encrypted",
+                          style: TextStyle(
+                            color: Color(0xFF0F766E),
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _formatDate(doc.uploadedAt),
+                    style: const TextStyle(color: AppTheme.textCoastalMuted, fontSize: 11),
+                  ),
+                ],
+              ),
             ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.visibility_outlined,
-                      color: Colors.blueAccent),
-                  tooltip: "View",
+                  icon: const Icon(Icons.visibility_outlined, color: AppTheme.coastalBlue, size: 22),
+                  tooltip: "View Document",
                   onPressed: () => _viewDocument(doc),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete_outline,
-                      color: Colors.redAccent),
-                  tooltip: "Delete",
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 22),
+                  tooltip: "Delete Document",
                   onPressed: () => _deleteDocument(doc),
                 ),
               ],
@@ -397,11 +496,10 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.deepPurple,
+        backgroundColor: AppTheme.coastalNavyDark,
         title: Text(
-          _isReady
-              ? "Page $_currentPage / $_totalPages"
-              : "Loading PDF...",
+          _isReady ? "Page $_currentPage / $_totalPages" : "Loading Document...",
+          style: const TextStyle(fontSize: 16),
         ),
       ),
       body: PDFView(
@@ -445,7 +543,7 @@ class ImageViewerScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.deepPurple,
+        backgroundColor: AppTheme.coastalNavyDark,
         title: Text(
           title,
           style: const TextStyle(fontSize: 14),
@@ -463,11 +561,9 @@ class ImageViewerScreen extends StatelessWidget {
             errorBuilder: (context, error, stack) => const Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.broken_image,
-                    color: Colors.white54, size: 80),
+                Icon(Icons.broken_image_rounded, color: Colors.white54, size: 70),
                 SizedBox(height: 12),
-                Text("Could not load image",
-                    style: TextStyle(color: Colors.white54)),
+                Text("Could not load image", style: TextStyle(color: Colors.white54)),
               ],
             ),
           ),
