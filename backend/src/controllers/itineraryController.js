@@ -1,11 +1,58 @@
 ﻿import { generateItineraryPlan, generateMoreAttractions } from "../services/geminiService.js";
-import { getPlaceDetails, getCityCenter, discoverAttractions } from "../services/placesService.js";
+import {
+  classifyAttraction,
+  discoverAttractions,
+  discoverAttractionsNearStart,
+  getCityCenter,
+  getPlaceDetails,
+} from "../services/placesService.js";
 import { computeLegRoute, haversineDistanceKm } from "../services/routesService.js";
 import { orderStopsByShortestPath } from "../services/clusteringOrderingService.js";
 import { calculateSchedule } from "../services/scheduleService.js";
-import { clusterPlacesByProximity } from "../services/clusterService.js";
+import {
+  categoryBalancePenalty,
+  clusterPlacesByProximity,
+} from "../services/clusterService.js";
+
+async function measure(label, operation) {
+  const startedAt = Date.now();
+  try {
+    return await operation();
+  } finally {
+    console.info(`[TIMING] ${label}_ms=${Date.now() - startedAt}`);
+  }
+}
+
+function isTransientGeminiFailure(error) {
+  const status = Number(error.status || error.statusCode);
+  return (
+    status === 429 ||
+    status >= 500 ||
+    error.name === "AbortError" ||
+    /timed out|timeout|aborted/i.test(error.message || "")
+  );
+}
+
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex++;
+        results[index] = await mapper(items[index], index);
+      }
+    }
+  );
+
+  await Promise.all(workers);
+  return results;
+}
 
 export const generateItinerary = async (req, res) => {
+  const generationStartedAt = Date.now();
   console.log("\n[LOG] Starting End-to-End Itinerary Generation Pipeline...");
 
   try {
@@ -16,21 +63,49 @@ export const generateItinerary = async (req, res) => {
       startPoint = null,
     } = req.body;
 
-    // 1. Resolve destination city center via Places API
-    const cityCenter = await getCityCenter(destination);
+    const selectedStart =
+      startPoint &&
+      startPoint.lat != null &&
+      startPoint.lon != null &&
+      Number.isFinite(Number(startPoint.lat)) &&
+      Number.isFinite(Number(startPoint.lon))
+        ? {
+            name: startPoint.name || "Start Location",
+            lat: Number(startPoint.lat),
+            lon: Number(startPoint.lon),
+            departureTime: "09:00",
+          }
+        : null;
+
+    // Start-area discovery, city lookup, and Gemini suggestions are independent.
+    console.log(`[LOG] Requesting Gemini day attractions for ${destination} (${days} days)...`);
+    let geminiPlanUnavailable = false;
+    const [cityCenter, geminiDayPlans, nearbyStartAttractions] = await Promise.all([
+      measure("city_center", () => getCityCenter(destination)),
+      measure("gemini_initial", async () => {
+        try {
+          return await generateItineraryPlan(destination, days, interests);
+        } catch (error) {
+          if (!isTransientGeminiFailure(error)) throw error;
+          geminiPlanUnavailable = true;
+          console.warn(
+            "[GEMINI] Planning temporarily unavailable; continuing with verified Places discovery."
+          );
+          return [];
+        }
+      }),
+      selectedStart
+        ? measure("places_startpoint_discovery", () =>
+            discoverAttractionsNearStart(selectedStart, interests)
+          )
+        : Promise.resolve([]),
+    ]);
     const cityCenterLat = cityCenter ? Number(cityCenter.lat) : null;
     const cityCenterLon = cityCenter ? Number(cityCenter.lon) : null;
 
     // 2. Resolve effective start point (never use stale coordinates)
-    let effectiveStart = null;
-    if (startPoint && startPoint.lat != null && startPoint.lon != null && !isNaN(Number(startPoint.lat)) && !isNaN(Number(startPoint.lon))) {
-      effectiveStart = {
-        name: startPoint.name || "Start Location",
-        lat: Number(startPoint.lat),
-        lon: Number(startPoint.lon),
-        departureTime: "09:00",
-      };
-    } else if (cityCenterLat != null && cityCenterLon != null) {
+    let effectiveStart = selectedStart;
+    if (!effectiveStart && cityCenterLat != null && cityCenterLon != null) {
       effectiveStart = {
         name: `${destination} City Center`,
         lat: cityCenterLat,
@@ -39,11 +114,7 @@ export const generateItinerary = async (req, res) => {
       };
     }
 
-    // 3. Request Gemini for place names & attraction selection
-    console.log(`[LOG] Requesting Gemini day attractions for ${destination} (${days} days)...`);
-    const geminiDayPlans = await generateItineraryPlan(destination, days, interests);
-
-    // 4. Verify candidates through Places API, dedupe trip-wide, then top up until every day can have MIN_PER_DAY
+    // 4. Verify candidates through Places API, dedupe trip-wide, then top up to the daily minimum.
     console.log(`[LOG] Resolving attractions with Places API Text Search & deduping trip-wide...`);
     const MIN_PER_DAY = 5;
     const MAX_PER_DAY = 6;
@@ -51,9 +122,18 @@ export const generateItinerary = async (req, res) => {
     const tripUsedPlaceIds = new Set();
     const tripUsedNames = new Set();
     const rejectedNames = new Set();
+    const tripUsedCoordinates = [];
     const allVerifiedPlaces = [];
+    const placeDetailsPromises = new Map();
 
     const normKey = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const lookupPlaceDetails = (name) => {
+      const key = normKey(name);
+      if (!placeDetailsPromises.has(key)) {
+        placeDetailsPromises.set(key, getPlaceDetails(name, destination));
+      }
+      return placeDetailsPromises.get(key);
+    };
 
     const acceptPlace = (placeInfo, attr, dayData = {}) => {
       if (!placeInfo || placeInfo.lat == null || placeInfo.lon == null) return false;
@@ -75,67 +155,154 @@ export const generateItinerary = async (req, res) => {
       const placeIdKey = placeInfo.placeId || `${pLat.toFixed(4)},${pLon.toFixed(4)}`;
       const normName = normKey(placeInfo.name || attr.name);
       const coordKey = `${pLat.toFixed(3)},${pLon.toFixed(3)}`;
-      if (tripUsedPlaceIds.has(placeIdKey) || tripUsedNames.has(normName) || tripUsedPlaceIds.has(coordKey)) {
+      const nearbyDuplicate = tripUsedCoordinates.some(
+        (coordinate) =>
+          haversineDistanceKm(
+            coordinate.lat,
+            coordinate.lon,
+            pLat,
+            pLon
+          ) < 0.15
+      );
+      if (
+        tripUsedPlaceIds.has(placeIdKey) ||
+        tripUsedNames.has(normName) ||
+        tripUsedPlaceIds.has(coordKey) ||
+        nearbyDuplicate
+      ) {
         console.log(`[DEDUPE] Dropping duplicate: ${placeInfo.name || attr.name}`);
+        return false;
+      }
+      const classification = classifyAttraction(placeInfo, attr.name, interests);
+      if (!classification.allowed) {
         return false;
       }
       tripUsedPlaceIds.add(placeIdKey);
       tripUsedPlaceIds.add(coordKey);
       tripUsedNames.add(normName);
+      tripUsedCoordinates.push({ lat: pLat, lon: pLon });
       allVerifiedPlaces.push({
         placeId: placeIdKey,
         name: placeInfo.name || attr.name,
         description: attr.description || "",
         bestTime: attr.bestTime || "Morning",
         openingHours: placeInfo.openingHours || "check locally",
+        address: placeInfo.address || attr.name || "",
         lat: pLat,
         lon: pLon,
+        category: classification.category || placeInfo.category || attr.category,
+        types: placeInfo.types || attr.types || [],
         preferredTheme: dayData.theme || "",
-        preferredArea: dayData.area || "",
+        preferredArea: dayData.area || placeInfo.preferredArea || "",
       });
       return true;
     };
 
-    const verifyAttractions = async (attractions, dayData = {}) => {
-      for (const attr of attractions) {
-        if (!attr || !attr.name) continue;
-        try {
-          const placeInfo = await getPlaceDetails(attr.name, destination);
-          if (!acceptPlace(placeInfo, attr, dayData)) rejectedNames.add(attr.name);
-        } catch (pErr) {
-          rejectedNames.add(attr.name);
-          console.warn(`Places API lookup error for ${attr.name}:`, pErr.message);
+    if (effectiveStart && nearbyStartAttractions.length > 0) {
+      const remaining = [...nearbyStartAttractions];
+      const prioritizedNearby = [];
+      const nearbyLimit = Math.min(12, Math.max(8, days * 2));
+      while (
+        remaining.length > 0 &&
+        prioritizedNearby.length < nearbyLimit
+      ) {
+        let bestIndex = 0;
+        let bestScore = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const place = remaining[i];
+          const distance = haversineDistanceKm(
+            effectiveStart.lat,
+            effectiveStart.lon,
+            place.lat,
+            place.lon
+          );
+          const score =
+            distance + categoryBalancePenalty(place, prioritizedNearby) * 2;
+          if (score < bestScore) {
+            bestScore = score;
+            bestIndex = i;
+          }
         }
+        prioritizedNearby.push(remaining.splice(bestIndex, 1)[0]);
+      }
+
+      await measure("places_startpoint_acceptance", async () => {
+        for (const place of prioritizedNearby) {
+          acceptPlace(place, {
+            name: place.name,
+            description: "",
+            bestTime: "Morning",
+            area: place.preferredArea || "",
+          });
+        }
+      });
+      console.log(
+        `[LOG] Prioritized ${allVerifiedPlaces.length} verified attractions near ${effectiveStart.name}.`
+      );
+    }
+
+    const verifyCandidateEntries = async (entries) => {
+      const candidates = entries.filter(({ attr }) => attr && attr.name);
+      const verified = await mapWithConcurrency(candidates, 4, async ({ attr, dayData }) => {
+        try {
+          return { attr, dayData, placeInfo: await lookupPlaceDetails(attr.name) };
+        } catch (pErr) {
+          console.warn(`Places API lookup error for ${attr.name}:`, pErr.message);
+          return { attr, dayData, placeInfo: null };
+        }
+      });
+
+      // Apply results in source order so trip-wide deduplication remains deterministic.
+      for (const { attr, dayData, placeInfo } of verified) {
+        if (!acceptPlace(placeInfo, attr, dayData)) rejectedNames.add(attr.name);
       }
     };
+    const verifyAttractions = (attractions, dayData = {}) =>
+      verifyCandidateEntries(attractions.map((attr) => ({ attr, dayData })));
 
-    for (const dayData of geminiDayPlans) {
-      await verifyAttractions(dayData.attractions || [], dayData);
-    }
+    await measure("places_initial_verification", async () => {
+      const entries = geminiDayPlans.flatMap((dayData) =>
+        (dayData.attractions || []).map((attr) => ({ attr, dayData }))
+      );
+      await verifyCandidateEntries(entries);
+    });
     console.log(`[LOG] Verified ${allVerifiedPlaces.length}/${target} needed after initial Gemini pass.`);
 
     // Top-up round 1: ask Gemini for more, excluding everything already used or rejected
-    for (let round = 0; round < 2 && allVerifiedPlaces.length < target + days; round++) {
-      const need = target + days - allVerifiedPlaces.length;
-      const more = await generateMoreAttractions(
-        destination,
-        Math.max(need * 2, 8),
-        [...allVerifiedPlaces.map((p) => p.name), ...rejectedNames],
-        interests
-      );
-      if (more.length === 0) break;
-      await verifyAttractions(more);
-    }
+    await measure("gemini_topup_and_verification", async () => {
+      if (geminiPlanUnavailable) return;
+      for (let round = 0; round < 2 && allVerifiedPlaces.length < target; round++) {
+        const need = target - allVerifiedPlaces.length;
+        const more = await measure("gemini_topup", () =>
+          generateMoreAttractions(
+            destination,
+            Math.max(need * 2, 8),
+            [...allVerifiedPlaces.map((p) => p.name), ...rejectedNames],
+            interests
+          )
+        );
+        if (more.length === 0) break;
+        await measure("places_topup_verification", () => verifyAttractions(more));
+      }
+    });
 
     // Top-up round 2: Places discovery (real, rated >= 4.0 with >= 100 reviews)
     if (allVerifiedPlaces.length < target) {
-      for (const q of ["top tourist attractions", "historic landmarks and monuments", "popular parks museums and viewpoints"]) {
-        if (allVerifiedPlaces.length >= target + days) break;
-        const found = await discoverAttractions(destination, q, 20);
-        for (const f of found) {
-          acceptPlace(f, { name: f.name, description: "Highly rated local attraction", bestTime: "Morning" });
+      await measure("places_discovery", async () => {
+        for (const q of ["top tourist attractions", "historic landmarks and monuments", "popular parks museums and viewpoints"]) {
+          if (allVerifiedPlaces.length >= target) break;
+          const found = await discoverAttractions(
+            destination,
+            q,
+            20,
+            cityCenter,
+            interests
+          );
+          for (const f of found) {
+            acceptPlace(f, { name: f.name, description: "Highly rated local attraction", bestTime: "Morning" });
+          }
         }
-      }
+      });
     }
 
     console.log(`[LOG] Successfully verified ${allVerifiedPlaces.length} unique attractions for ${days} days.`);
@@ -154,10 +321,15 @@ export const generateItinerary = async (req, res) => {
       };
     }
 
-    // 5. Cluster by lat/lng (distance threshold ~5 km).
-    // Each day = one cluster, each place belongs to exactly one cluster.
-    // Museum goes only in the South Mumbai (Fort/Kala Ghoda/Colaba) day.
-    const clusters = clusterPlacesByProximity(allVerifiedPlaces, days, destination);
+    // Anchor the first geographic cluster at the selected origin. Keep each
+    // attraction in one area group and order later days by area-to-area proximity.
+    const groupingStartedAt = Date.now();
+    const clusters = clusterPlacesByProximity(
+      allVerifiedPlaces,
+      days,
+      destination,
+      effectiveStart
+    );
 
     // 5b. Balance clusters: each day gets MIN_PER_DAY..MAX_PER_DAY, moving the nearest places between days
     const centroidOf = (arr) => ({
@@ -171,7 +343,14 @@ export const generateItinerary = async (req, res) => {
       while (c.length > MAX_PER_DAY) {
         const cen = centroidOf(c);
         let far = 0;
-        c.forEach((p, i) => { if (distTo(p, cen) > distTo(c[far], cen)) far = i; });
+        let removalScore = -Infinity;
+        c.forEach((p, i) => {
+          const score = distTo(p, cen) + categoryBalancePenalty(p, c);
+          if (score > removalScore) {
+            removalScore = score;
+            far = i;
+          }
+        });
         leftovers.push(c.splice(far, 1)[0]);
       }
     }
@@ -185,10 +364,10 @@ export const generateItinerary = async (req, res) => {
       let best = null;
       for (const s of sources) {
         s.arr.forEach((p, i) => {
-          const d = cen ? distTo(p, cen) : 0;
-          if (!best || d < best.d) best = { s, i, d };
+          const distance = cen ? distTo(p, cen) : 0;
+          const score = distance + categoryBalancePenalty(p, target0);
+          if (!best || score < best.score) best = { s, i, score };
         });
-        if (best && s.arr === leftovers) break; // prefer unused leftovers
       }
       if (!best) break;
       target0.push(best.s.arr.splice(best.i, 1)[0]);
@@ -198,19 +377,22 @@ export const generateItinerary = async (req, res) => {
       let bi = -1, bd = Infinity;
       clusters.forEach((c, i) => {
         if (c.length >= MAX_PER_DAY) return;
-        const d = distTo(p, centroidOf(c));
-        if (d < bd) { bd = d; bi = i; }
+        const score = distTo(p, centroidOf(c)) + categoryBalancePenalty(p, c);
+        if (score < bd) { bd = score; bi = i; }
       });
       if (bi >= 0) clusters[bi].push(p);
     }
+    console.info(`[TIMING] grouping_ms=${Date.now() - groupingStartedAt}`);
 
-    const enrichedDays = [];
+    const routingStartedAt = Date.now();
 
-    // 6. Process each clustered day
-    for (let dayIndex = 0; dayIndex < days; dayIndex++) {
+    // Two days route concurrently while per-day leg requests stay sequential.
+    const enrichedDays = await mapWithConcurrency(
+      Array.from({ length: days }, (_, dayIndex) => dayIndex),
+      2,
+      async (dayIndex) => {
       const dayNum = dayIndex + 1;
       const clusterPlaces = clusters[dayIndex] || [];
-      const geminiDayMeta = geminiDayPlans[dayIndex] || {};
 
       console.log(`[LOG] Processing Clustered Day ${dayNum} (${clusterPlaces.length} attractions)...`);
 
@@ -221,62 +403,102 @@ export const generateItinerary = async (req, res) => {
         day: `Day ${dayNum}`,
       }));
 
-      // 6a. Re-order stops by shortest path from effectiveStart
+      // 6a. Order stops by geographic proximity from the day's start point.
       const orderedStops = orderStopsByShortestPath(effectiveStart, dayPlaces);
       orderedStops.forEach((stop, idx) => {
         stop.stopNumber = idx + 1;
       });
 
-      // 6b. Compute real legs using Google Routes API
+      // 6b. Compute real road/transit legs using existing routing integrations.
       // Leg 0: startPoint -> stop 1
       // Leg i: stop i-1 -> stop i
       const legs = [];
       let totalMeters = 0;
       let totalSeconds = 0;
 
-      for (let i = 0; i < orderedStops.length; i++) {
+      const routeResults = await mapWithConcurrency(orderedStops, 1, async (toPlace, i) => {
         const fromPlace = i === 0 ? effectiveStart : orderedStops[i - 1];
-        const toPlace = orderedStops[i];
 
         if (fromPlace && toPlace) {
           try {
-            const leg = await computeLegRoute(fromPlace, toPlace);
-            if (leg) {
-              legs.push(leg);
-              totalMeters += leg.distanceMeters || 0;
-              totalSeconds += leg.durationSeconds || 0;
-            }
+            return await computeLegRoute(fromPlace, toPlace);
           } catch (legErr) {
             console.warn(`Leg computation failed for stop ${i + 1}:`, legErr.message);
           }
         }
+        return null;
+      });
+
+      for (const leg of routeResults) {
+        if (!leg) continue;
+        legs.push(leg);
+        totalMeters += leg.distanceMeters || 0;
+        totalSeconds += leg.durationSeconds || 0;
       }
 
       // 6c. Calculate schedule conforming to opening hours
       calculateSchedule(orderedStops, legs, "09:00");
 
       // 6d. Day Totals
-      const totalKm = (totalMeters / 1000).toFixed(1);
-      const totalTransitMins = Math.round(totalSeconds / 60);
+      const hasUnknownRouteMetrics = routeResults.some(
+        (leg) => !leg || !(leg.distanceMeters > 0) || !(leg.durationSeconds > 0)
+      );
+      const totalKm = hasUnknownRouteMetrics
+        ? "check locally"
+        : `${(totalMeters / 1000).toFixed(1)} km`;
+      const totalTransitMins = hasUnknownRouteMetrics
+        ? null
+        : Math.round(totalSeconds / 60);
 
-      // Determine area name from places or fallback to Gemini theme
-      const areaName = geminiDayMeta.area || (orderedStops.length > 0 ? orderedStops[0].name.split(",")[0] : `Cluster ${dayNum}`);
+      const mostCommon = (values) => {
+        const counts = new Map();
+        for (const value of values.filter(Boolean)) {
+          counts.set(value, (counts.get(value) || 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+      };
+      const localityFromAddress = (place) => {
+        const parts = (place.address || "")
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+        const placeName = (place.name || "").toLowerCase();
+        return (
+          place.preferredArea ||
+          parts.find(
+            (part) =>
+              part.toLowerCase() !== placeName &&
+              !/\b(road|street|marg|lane|rd)\b/i.test(part)
+          ) ||
+          ""
+        );
+      };
+      const areaName =
+        mostCommon(orderedStops.map(localityFromAddress)) || destination;
+      const preferredTheme = mostCommon(
+        orderedStops.map((place) => place.preferredTheme)
+      );
+      const theme = preferredTheme || `Day ${dayNum} Sightseeing`;
 
-      enrichedDays.push({
+      return {
         day: dayNum,
-        theme: geminiDayMeta.theme || `Day ${dayNum} Sightseeing`,
+        theme,
         area: areaName,
         totalStops: orderedStops.length,
-        totalKm: `${totalKm} km`,
+        totalKm,
         totalTransitMinutes: totalTransitMins,
-        totalTransitTime: `${totalTransitMins} min`,
+        totalTransitTime:
+          totalTransitMins == null ? "check locally" : `${totalTransitMins} min`,
         startPoint: effectiveStart,
         attractions: orderedStops,
         legs: legs,
-      });
-    }
+      };
+      }
+    );
+    console.info(`[TIMING] routing_and_scheduling_ms=${Date.now() - routingStartedAt}`);
 
     console.log("[SUCCESS] Complete Itinerary Generated Successfully with Multi-mode Legs!");
+    console.info(`[TIMING] generation_total_ms=${Date.now() - generationStartedAt}`);
 
     return res.json({
       success: true,

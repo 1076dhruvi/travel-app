@@ -78,11 +78,24 @@ export function parseOpeningHoursRange(hoursStr) {
  */
 export function calculateSchedule(stops, legs, dayStart = "09:00") {
   let currentMinutes = parseTimeToMinutes(dayStart) ?? 9 * 60; // 09:00
+  let scheduleKnown = true;
 
   for (let i = 0; i < stops.length; i++) {
     const stop = stops[i];
     const leg = legs && legs[i];
-    const transitMins = leg ? Math.max(3, leg.durationMinutes || 15) : 15;
+    if (
+      !scheduleKnown ||
+      !leg ||
+      !Number.isFinite(leg.durationMinutes) ||
+      leg.durationMinutes <= 0
+    ) {
+      stop.arrivalTime = "check locally";
+      stop.leaveTime = "check locally";
+      stop.duration = "check locally";
+      scheduleKnown = false;
+      continue;
+    }
+    const transitMins = Math.max(3, leg.durationMinutes);
 
     // Arrival after transit leg
     let arrivalMinutes = currentMinutes + transitMins;

@@ -1,8 +1,64 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../config/app_config.dart';
 
 class GeocodingService {
   static const String apiKey = "70101d58fc2d4441a91d29558f9157bb";
+  final http.Client? _client;
+
+  GeocodingService({http.Client? client}) : _client = client;
+
+  Future<List<Map<String, dynamic>>> searchStartPointSuggestions(
+    String query, {
+    String destination = '',
+  }) async {
+    if (query.trim().isEmpty) return [];
+
+    final response =
+        await (_client?.post(
+                  Uri.parse(
+                    '${AppConfig.apiBaseUrl}/places/start-point-autocomplete',
+                  ),
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'input': query.trim(),
+                    'destination': destination,
+                  }),
+                ) ??
+                http.post(
+                  Uri.parse(
+                    '${AppConfig.apiBaseUrl}/places/start-point-autocomplete',
+                  ),
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'input': query.trim(),
+                    'destination': destination,
+                  }),
+                ))
+            .timeout(const Duration(seconds: 8));
+
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200 || data['success'] != true) {
+      throw Exception(
+        data['error']?.toString() ??
+            'Starting-point search failed (${response.statusCode}).',
+      );
+    }
+
+    final predictions = data['predictions'] as List? ?? [];
+    return predictions
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where((item) {
+          final lat = item['lat'];
+          final lon = item['lon'];
+          return lat is num &&
+              lon is num &&
+              lat.toDouble().isFinite &&
+              lon.toDouble().isFinite;
+        })
+        .toList();
+  }
 
   Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
     if (query.trim().isEmpty) {

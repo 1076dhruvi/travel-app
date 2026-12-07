@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
@@ -6,6 +5,9 @@ import '../config/app_config.dart';
 class ItineraryService {
   // In-memory cache for itinerary responses
   static final Map<String, dynamic> _responseCache = {};
+  final http.Client? _client;
+
+  ItineraryService({http.Client? client}) : _client = client;
 
   Future<dynamic> generateItinerary({
     required String destination,
@@ -14,7 +16,7 @@ class ItineraryService {
     Map<String, dynamic>? startPoint,
   }) async {
     final cacheKey =
-        "${destination.toLowerCase()}_${days}_${interests.join(',')}_${startPoint?['lat']},${startPoint?['lon']}";
+        "${destination.toLowerCase()}_${days}_${interests.join(',')}_${startPoint?['name']}_${startPoint?['lat']},${startPoint?['lon']}";
     if (_responseCache.containsKey(cacheKey)) {
       return _responseCache[cacheKey];
     }
@@ -31,11 +33,17 @@ class ItineraryService {
       payload["startPoint"] = startPoint;
     }
 
-    final response = await http.post(
-      url,
-      headers: {"Content-Type": "application/json"},
-      body: jsonEncode(payload),
-    );
+    final response =
+        await (_client?.post(
+              url,
+              headers: {"Content-Type": "application/json"},
+              body: jsonEncode(payload),
+            ) ??
+            http.post(
+              url,
+              headers: {"Content-Type": "application/json"},
+              body: jsonEncode(payload),
+            ));
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);

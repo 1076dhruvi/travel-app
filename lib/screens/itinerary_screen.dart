@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../config/fare_config.dart';
@@ -17,10 +16,7 @@ import 'map_screen.dart';
 class ItineraryScreen extends StatefulWidget {
   final Trip trip;
 
-  const ItineraryScreen({
-    super.key,
-    required this.trip,
-  });
+  const ItineraryScreen({super.key, required this.trip});
 
   @override
   State<ItineraryScreen> createState() => _ItineraryScreenState();
@@ -58,7 +54,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
   final TextEditingController searchController = TextEditingController();
   final FocusNode searchFocusNode = FocusNode();
   Timer? _debounceTimer;
-  String? _placesSessionToken;
   List<PlacePrediction> autocompleteSuggestions = [];
   bool isSearchingPlaces = false;
   bool hasResolvedStartCoords = false;
@@ -143,19 +138,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     super.dispose();
   }
 
-  void _showPlacesApiError(int status, String userMessage, String bodySnippet) {
-    if (!mounted) return;
-    debugPrint("[PLACES API ERROR] Status: $status, Snippet: $bodySnippet");
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(userMessage),
-        backgroundColor: Colors.red.shade800,
-        duration: const Duration(seconds: 6),
-      ),
-    );
-  }
-
-  // ── Start Point & Autocomplete Handling (Places API New REST) ──
+  // ── Start Point & Geoapify Autocomplete Handling ──
 
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
@@ -164,32 +147,48 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         autocompleteSuggestions = [];
         isSearchingPlaces = false;
         hasResolvedStartCoords = false;
+        currentStart = null;
+        itineraryStartPoint = null;
       });
       return;
     }
 
-    // Invalidate previous resolved coordinates when user changes text
-    hasResolvedStartCoords = false;
+    // Invalidate previous resolved coordinates when user changes text.
+    setState(() {
+      hasResolvedStartCoords = false;
+      currentStart = null;
+      itineraryStartPoint = null;
+    });
 
     _debounceTimer = Timer(const Duration(milliseconds: 300), () async {
       if (!mounted) return;
       setState(() {
         isSearchingPlaces = true;
+        locationStatusMessage = null;
       });
 
-      _placesSessionToken ??=
-          DateTime.now().millisecondsSinceEpoch.toString();
+      try {
+        final places = await geocodingService.searchStartPointSuggestions(
+          query,
+          destination: widget.trip.location,
+        );
+        if (!mounted || query.trim() != searchController.text.trim()) return;
 
-      final results = await googlePlacesService.getAutocomplete(
-        query,
-        sessionToken: _placesSessionToken,
-        onError: _showPlacesApiError,
-      );
-
-      if (mounted) {
         setState(() {
-          autocompleteSuggestions = results;
+          autocompleteSuggestions = places
+              .map(PlacePrediction.fromMap)
+              .toList();
           isSearchingPlaces = false;
+        });
+      } catch (e) {
+        debugPrint('Geoapify start-point autocomplete failed: $e');
+        if (!mounted || query.trim() != searchController.text.trim()) return;
+
+        setState(() {
+          autocompleteSuggestions = [];
+          isSearchingPlaces = false;
+          locationStatusMessage =
+              'Starting-point search is unavailable. Please try again.';
         });
       }
     });
@@ -211,21 +210,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       double? lon = prediction.lon;
       String resolvedName = prediction.primaryText;
 
-      if (lat == null || lon == null) {
-        final details = await googlePlacesService.getPlaceDetails(
-          prediction.placeId,
-          onError: _showPlacesApiError,
-        );
-        if (details != null && details['lat'] != null && details['lon'] != null) {
-          lat = (details['lat'] as num).toDouble();
-          lon = (details['lon'] as num).toDouble();
-          resolvedName = details['name']?.toString() ?? prediction.primaryText;
-        }
-      }
-
-      _placesSessionToken = null;
-
-      if (lat != null && lon != null) {
+      if (lat != null && lon != null && lat.isFinite && lon.isFinite) {
         if (mounted) {
           final newStart = StartPoint(
             name: resolvedName,
@@ -253,7 +238,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           setState(() {
             isDetectingLocation = false;
             locationStatusMessage =
-                "Could not get coordinates for selected place. Please try another.";
+                "Coordinates are unavailable for this place. Please choose another suggestion.";
           });
         }
       }
@@ -261,9 +246,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       if (mounted) {
         setState(() {
           isDetectingLocation = false;
-          locationStatusMessage = "Error selecting place: $e";
+          locationStatusMessage =
+              "Could not select this starting point. Please try another.";
         });
-        _showPlacesApiError(500, "Error selecting place: $e", e.toString());
+        debugPrint('Starting-point selection failed: $e');
       }
     }
   }
@@ -276,7 +262,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       _hasRunInitialGps = true;
     }
 
-    if (currentStart != null && currentStart!.source == 'search' && !isExplicitGpsTap) {
+    if (currentStart != null &&
+        currentStart!.source == 'search' &&
+        !isExplicitGpsTap) {
       return;
     }
 
@@ -338,7 +326,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
       if (mounted) {
         // Never overwrite if user picked search in the meantime
-        if (currentStart != null && currentStart!.source == 'search' && !isExplicitGpsTap) {
+        if (currentStart != null &&
+            currentStart!.source == 'search' &&
+            !isExplicitGpsTap) {
           return;
         }
 
@@ -401,9 +391,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         List<ItineraryLeg> loadedLegs = [];
         if (parsed["legs"] != null) {
           for (var l in parsed["legs"]) {
-            loadedLegs.add(
-              ItineraryLeg.fromMap(Map<String, dynamic>.from(l)),
-            );
+            loadedLegs.add(ItineraryLeg.fromMap(Map<String, dynamic>.from(l)));
           }
         }
 
@@ -528,9 +516,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           // Legs
           if (dayData["legs"] != null) {
             for (var leg in dayData["legs"]) {
-              allLegs.add(
-                ItineraryLeg.fromMap(Map<String, dynamic>.from(leg)),
-              );
+              allLegs.add(ItineraryLeg.fromMap(Map<String, dynamic>.from(leg)));
             }
           }
         }
@@ -543,7 +529,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         itineraryMapPlaces = allPlaces;
         itineraryLegs = allLegs;
         // Only update startPoint from backend if the user hasn't chosen a search place
-        if (resolvedStart != null && (currentStart == null || currentStart!.source != 'search')) {
+        if (resolvedStart != null &&
+            (currentStart == null || currentStart!.source != 'search')) {
           currentStart = resolvedStart;
           itineraryStartPoint = resolvedStart;
           startPointName = resolvedStart.name;
@@ -630,128 +617,54 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       );
     }
 
-    final double distKm = leg.distanceMeters > 0
-        ? (leg.distanceMeters / 1000.0)
-        : (double.tryParse(leg.distance.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 1.0);
-    final int baseDriveMins = math.max(2, (distKm / 20.0 * 60).round());
-    final int driveSec = baseDriveMins * 60;
-    final int walkMins = math.max(2, (distKm / 4.5 * 60).round());
-    final int walkSec = walkMins * 60;
-
     final hasWalk = opts.any((o) => o.mode == 'walk');
-    final hasTransit = opts.any((o) => o.mode == 'bus' || o.mode == 'train' || o.mode == 'metro');
+    final hasTransit = opts.any(
+      (o) => o.mode == 'bus' || o.mode == 'train' || o.mode == 'metro',
+    );
     final hasAuto = opts.any((o) => o.mode == 'auto');
     final hasCab = opts.any((o) => o.mode == 'cab');
 
-    // 1. Walk option: time and distance
-    if (!hasWalk) {
+    void addUnavailableOption(String mode, String title) {
       opts.add(
         TransportOption(
-          mode: 'walk',
-          title: 'Walk',
-          duration: '$walkMins min',
-          durationMinutes: walkMins,
-          durationSeconds: walkSec,
-          distance: '${distKm.toStringAsFixed(1)} km',
-          distanceMeters: (distKm * 1000).round(),
-          cost: 'Free',
-          steps: [
-            TransitStep(
-              type: 'walk',
-              instruction: 'Walk to ${leg.to} (${distKm.toStringAsFixed(1)} km)',
-              duration: '$walkMins min',
-              distance: '${distKm.toStringAsFixed(1)} km',
-            ),
-          ],
-        ),
-      );
-    }
-
-    // 2. Transit option: if no data from API, show "check locally" instead of hiding it
-    if (!hasTransit) {
-      final transitMins = math.max(8, (distKm * 3.5 + 5).round());
-      opts.add(
-        TransportOption(
-          mode: 'bus',
-          title: 'Transit',
-          duration: '$transitMins min',
-          durationMinutes: transitMins,
-          durationSeconds: transitMins * 60,
-          distance: '${distKm.toStringAsFixed(1)} km',
-          distanceMeters: (distKm * 1000).round(),
+          mode: mode,
+          title: title,
+          duration: 'check locally',
+          distance: 'check locally',
           cost: 'check locally',
-          transitLine: 'check locally',
+          transitLine: mode == 'bus' ? 'check locally' : null,
           steps: [
             TransitStep(
-              type: 'transit',
-              instruction: 'Local bus/transit to ${leg.to} (check locally)',
-              lineName: 'check locally',
+              type: mode,
+              instruction: '$title route unavailable; check locally',
             ),
           ],
         ),
       );
     }
 
-    // 3. Auto option: Mumbai RTO fare card rates
-    if (!hasAuto) {
-      final autoFare = MumbaiFareRates.calculateAutoFare(distKm, baseDriveMins);
-      opts.add(
-        TransportOption(
-          mode: 'auto',
-          title: 'Auto',
-          duration: '$baseDriveMins min',
-          durationMinutes: baseDriveMins,
-          durationSeconds: driveSec,
-          distance: '${distKm.toStringAsFixed(1)} km',
-          distanceMeters: (distKm * 1000).round(),
-          cost: autoFare.label,
-          steps: [
-            TransitStep(
-              type: 'drive',
-              instruction: 'Auto-rickshaw ride to ${leg.to} (${distKm.toStringAsFixed(1)} km)',
-              duration: '$baseDriveMins min',
-              distance: '${distKm.toStringAsFixed(1)} km',
-            ),
-          ],
-        ),
-      );
-    }
-
-    // 4. Cab option: Mumbai RTO fare card rates
-    if (!hasCab) {
-      final cabFare = MumbaiFareRates.calculateCabFare(distKm, baseDriveMins);
-      opts.add(
-        TransportOption(
-          mode: 'cab',
-          title: 'Cab',
-          duration: '$baseDriveMins min',
-          durationMinutes: baseDriveMins,
-          durationSeconds: driveSec,
-          distance: '${distKm.toStringAsFixed(1)} km',
-          distanceMeters: (distKm * 1000).round(),
-          cost: cabFare.label,
-          steps: [
-            TransitStep(
-              type: 'drive',
-              instruction: 'Cab / Taxi ride to ${leg.to} (${distKm.toStringAsFixed(1)} km)',
-              duration: '$baseDriveMins min',
-              distance: '${distKm.toStringAsFixed(1)} km',
-            ),
-          ],
-        ),
-      );
-    }
+    if (!hasWalk) addUnavailableOption('walk', 'Walk');
+    if (!hasTransit) addUnavailableOption('bus', 'Transit');
+    if (!hasAuto) addUnavailableOption('auto', 'Auto');
+    if (!hasCab) addUnavailableOption('cab', 'Cab');
 
     return opts;
   }
 
   /// Default selection: walk if under 1 km (< 1000 m), otherwise the fastest
   /// NON-walk option (any leg over 1 km must not default to Walk).
-  int _determineDefaultOptionIndex(List<TransportOption> options, int distanceMeters) {
+  int _determineDefaultOptionIndex(
+    List<TransportOption> options,
+    int distanceMeters,
+  ) {
     if (options.isEmpty) return 0;
     if (distanceMeters < 1000) {
       final walkIdx = options.indexWhere((o) => o.mode == 'walk');
-      if (walkIdx != -1) return walkIdx;
+      if (walkIdx != -1 &&
+          (options[walkIdx].distanceMeters > 0 ||
+              options[walkIdx].durationSeconds > 0)) {
+        return walkIdx;
+      }
     }
     // For >= 1 km: find fastest non-walk option
     int fastestIdx = -1;
@@ -768,7 +681,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     }
     // Fallback: if only walk is available, select it
     if (fastestIdx == -1) {
-      return options.indexWhere((o) => o.mode == 'walk').clamp(0, options.length - 1);
+      return options
+          .indexWhere((o) => o.mode == 'walk')
+          .clamp(0, options.length - 1);
     }
     return fastestIdx;
   }
@@ -781,6 +696,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     int minCost = 0;
     int maxCost = 0;
     bool hasLocalCheck = false;
+    bool hasUnknownDistance = false;
+    bool hasUnknownTime = false;
 
     for (int d = 0; d < daysList.length; d++) {
       final day = daysList[d];
@@ -814,6 +731,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           if (meters > 0) {
             totalKm += meters / 1000.0;
           } else {
+            hasUnknownDistance = true;
             final match = RegExp(r'([\d.]+)').firstMatch(activeOpt.distance);
             if (match != null) {
               totalKm += double.tryParse(match.group(1) ?? '0') ?? 0.0;
@@ -827,6 +745,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           if (mins > 0) {
             totalMinutes += mins;
           } else {
+            hasUnknownTime = true;
             final match = RegExp(r'(\d+)').firstMatch(activeOpt.duration);
             if (match != null) {
               totalMinutes += int.tryParse(match.group(1) ?? '0') ?? 0;
@@ -842,6 +761,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             minCost += cLow;
             maxCost += cHigh;
           }
+        } else {
+          hasUnknownDistance = true;
+          hasUnknownTime = true;
         }
       }
     }
@@ -869,8 +791,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
     return {
       "stops": "$totalStops stops",
-      "km": "${totalKm.toStringAsFixed(1)} km",
-      "time": timeText,
+      "km": hasUnknownDistance
+          ? "check locally"
+          : "${totalKm.toStringAsFixed(1)} km",
+      "time": hasUnknownTime ? "check locally" : timeText,
       "cost": costText,
     };
   }
@@ -907,8 +831,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xFFE2E8F0),
-        borderRadius: BorderRadius.circular(14),
+        color: AppTheme.borderBlueGreyLight,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderBlueGrey),
       ),
       child: Row(
         children: [
@@ -923,7 +848,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
-                  color: _selectedTopTab == 0 ? Colors.white : Colors.transparent,
+                  color: _selectedTopTab == 0
+                      ? Colors.white
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                   boxShadow: _selectedTopTab == 0
                       ? const [
@@ -974,12 +901,14 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
-                  color: _selectedTopTab == 1 ? const Color(0xFFF57220) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  color: _selectedTopTab == 1
+                      ? AppTheme.coastalBlue
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
                   boxShadow: _selectedTopTab == 1
                       ? const [
                           BoxShadow(
-                            color: Color(0x33F57220),
+                            color: Color(0x330284C7),
                             blurRadius: 4,
                             offset: Offset(0, 2),
                           ),
@@ -993,7 +922,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                       Icon(
                         Icons.tour_outlined,
                         size: 15,
-                        color: _selectedTopTab == 1 ? Colors.white : AppTheme.textSlateSecondary,
+                        color: _selectedTopTab == 1
+                            ? Colors.white
+                            : AppTheme.textSlateSecondary,
                       ),
                       const SizedBox(width: 6),
                       Text(
@@ -1019,7 +950,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
   @override
   Widget build(BuildContext context) {
-    final daysList = (itineraryData != null && itineraryData!["itinerary"] != null)
+    final daysList =
+        (itineraryData != null && itineraryData!["itinerary"] != null)
         ? (itineraryData!["itinerary"] as List)
         : [];
 
@@ -1081,7 +1013,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
   Widget _buildMumbaiDarshanAppBar() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: Colors.white,
+      decoration: const BoxDecoration(
+        color: AppTheme.cardSurface,
+        border: Border(bottom: BorderSide(color: AppTheme.borderBlueGrey)),
+      ),
       child: Row(
         children: [
           IconButton(
@@ -1094,7 +1029,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: AppTheme.textSlatePrimary,
+              color: AppTheme.coastalNavyDark,
             ),
           ),
         ],
@@ -1104,7 +1039,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
   // ── Scenic Destination Hero Header with Immersive Photography ──
   Widget _buildSliverHeroHeader(bool hasItinerary) {
-    final String heroImage = (widget.trip.coverImage != null && widget.trip.coverImage!.isNotEmpty)
+    final String heroImage =
+        (widget.trip.coverImage != null && widget.trip.coverImage!.isNotEmpty)
         ? widget.trip.coverImage!
         : "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1200&q=80";
 
@@ -1121,7 +1057,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             shape: BoxShape.circle,
           ),
           child: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
+            icon: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Colors.white,
+              size: 18,
+            ),
             onPressed: () => Navigator.of(context).pop(),
           ),
         ),
@@ -1136,7 +1076,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 shape: BoxShape.circle,
               ),
               child: IconButton(
-                icon: const Icon(Icons.map_rounded, color: Colors.white, size: 20),
+                icon: const Icon(
+                  Icons.map_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
                 tooltip: "View Map",
                 onPressed: () => _openMap(initialDay: selectedDayTab),
               ),
@@ -1147,7 +1091,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             padding: const EdgeInsets.only(right: 12, top: 8, bottom: 8),
             child: TextButton.icon(
               icon: Icon(
-                isPreferencesExpanded ? Icons.keyboard_arrow_up : Icons.tune_rounded,
+                isPreferencesExpanded
+                    ? Icons.keyboard_arrow_up
+                    : Icons.tune_rounded,
                 color: Colors.white,
                 size: 16,
               ),
@@ -1161,8 +1107,13 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
               style: TextButton.styleFrom(
                 backgroundColor: Colors.black.withValues(alpha: 0.35),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
               ),
               onPressed: () {
                 setState(() {
@@ -1184,13 +1135,20 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 return Container(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [AppTheme.coastalBlueDark, AppTheme.coastalNavyDark],
+                      colors: [
+                        AppTheme.coastalBlueDark,
+                        AppTheme.coastalNavyDark,
+                      ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                   ),
                   child: const Center(
-                    child: Icon(Icons.landscape_rounded, size: 64, color: Colors.white24),
+                    child: Icon(
+                      Icons.landscape_rounded,
+                      size: 64,
+                      color: Colors.white24,
+                    ),
                   ),
                 );
               },
@@ -1229,7 +1187,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                       color: Colors.white,
                       letterSpacing: -0.5,
                       shadows: [
-                        Shadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 2)),
+                        Shadow(
+                          color: Colors.black54,
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
                       ],
                     ),
                     maxLines: 1,
@@ -1270,7 +1232,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.22),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 0.8),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.35),
+          width: 0.8,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1462,7 +1427,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                   color: AppTheme.coastalBlueLight,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.trip_origin_rounded, color: AppTheme.coastalBlue, size: 16),
+                child: const Icon(
+                  Icons.trip_origin_rounded,
+                  color: AppTheme.coastalBlue,
+                  size: 16,
+                ),
               ),
               const SizedBox(width: 8),
               const Expanded(
@@ -1477,7 +1446,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
               if (currentStart != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: currentStart!.source == 'search'
                         ? AppTheme.coastalBlueLight
@@ -1485,7 +1457,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    currentStart!.source == 'search' ? "Custom Search" : "GPS Located",
+                    currentStart!.source == 'search'
+                        ? "Custom Search"
+                        : "GPS Located",
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
@@ -1504,17 +1478,32 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             controller: searchController,
             focusNode: searchFocusNode,
             onChanged: _onSearchChanged,
-            style: const TextStyle(fontSize: 13, color: AppTheme.textSlatePrimary),
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppTheme.textSlatePrimary,
+            ),
             decoration: InputDecoration(
-              hintText: "Search hotel, airport, or address in ${widget.trip.location}...",
-              hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textSlateSecondary),
-              prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppTheme.coastalBlue),
+              hintText:
+                  "Search hotel, airport, or address in ${widget.trip.location}...",
+              hintStyle: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSlateSecondary,
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: AppTheme.coastalBlue,
+              ),
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (searchController.text.isNotEmpty)
                     IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 18, color: AppTheme.textSlateSecondary),
+                      icon: const Icon(
+                        Icons.clear_rounded,
+                        size: 18,
+                        color: AppTheme.textSlateSecondary,
+                      ),
                       onPressed: () {
                         searchController.clear();
                         setState(() {
@@ -1533,7 +1522,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                               color: AppTheme.coastalBlue,
                             ),
                           )
-                        : const Icon(Icons.my_location_rounded, size: 20, color: AppTheme.coastalBlue),
+                        : const Icon(
+                            Icons.my_location_rounded,
+                            size: 20,
+                            color: AppTheme.coastalBlue,
+                          ),
                     tooltip: "Use Current GPS Location",
                     onPressed: isDetectingLocation
                         ? null
@@ -1544,7 +1537,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
               filled: true,
               fillColor: AppTheme.surfaceBlueGrey,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: const BorderSide(color: AppTheme.borderBlueGrey),
@@ -1555,7 +1551,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppTheme.coastalBlue, width: 1.6),
+                borderSide: const BorderSide(
+                  color: AppTheme.coastalBlue,
+                  width: 1.6,
+                ),
               ),
             ),
           ),
@@ -1581,22 +1580,36 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
                 itemCount: autocompleteSuggestions.length,
-                separatorBuilder: (ctx, idx) => const Divider(height: 1, color: AppTheme.borderBlueGreyLight),
+                separatorBuilder: (ctx, idx) => const Divider(
+                  height: 1,
+                  color: AppTheme.borderBlueGreyLight,
+                ),
                 itemBuilder: (ctx, idx) {
                   final suggestion = autocompleteSuggestions[idx];
                   return ListTile(
                     dense: true,
-                    leading: const Icon(Icons.place_outlined, color: AppTheme.coastalBlue, size: 20),
+                    leading: const Icon(
+                      Icons.place_outlined,
+                      color: AppTheme.coastalBlue,
+                      size: 20,
+                    ),
                     title: Text(
                       suggestion.primaryText,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textSlatePrimary),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AppTheme.textSlatePrimary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: suggestion.secondaryText.isNotEmpty
                         ? Text(
                             suggestion.secondaryText,
-                            style: const TextStyle(fontSize: 11, color: AppTheme.textSlateSecondary),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textSlateSecondary,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           )
@@ -1613,7 +1626,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             Row(
               children: [
                 Icon(
-                  currentStart!.source == 'search' ? Icons.search_rounded : Icons.gps_fixed_rounded,
+                  currentStart!.source == 'search'
+                      ? Icons.search_rounded
+                      : Icons.gps_fixed_rounded,
                   size: 12,
                   color: AppTheme.textSlateSecondary,
                 ),
@@ -1634,12 +1649,19 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             const SizedBox(height: 8),
             Row(
               children: [
-                const Icon(Icons.info_outline_rounded, size: 14, color: AppTheme.coastalSand),
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: AppTheme.coastalSand,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     locationStatusMessage!,
-                    style: const TextStyle(fontSize: 11, color: AppTheme.coastalSand),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.coastalSand,
+                    ),
                   ),
                 ),
               ],
@@ -1676,7 +1698,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         children: [
           const Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, color: AppTheme.coastalBlue, size: 18),
+              Icon(
+                Icons.auto_awesome_rounded,
+                color: AppTheme.coastalBlue,
+                size: 18,
+              ),
               SizedBox(width: 8),
               Text(
                 "Curate Your Travel Interests",
@@ -1691,7 +1717,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           const SizedBox(height: 6),
           Text(
             "Attractions are intelligently clustered geographically so each day explores one coherent area with optimal routes.",
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey.shade600,
+              height: 1.35,
+            ),
           ),
           const SizedBox(height: 14),
 
@@ -1713,7 +1743,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                   interest,
                   style: TextStyle(
                     fontSize: 12,
-                    color: isSelected ? Colors.white : AppTheme.textSlatePrimary,
+                    color: isSelected
+                        ? Colors.white
+                        : AppTheme.textSlatePrimary,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                   ),
                 ),
@@ -1726,7 +1758,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                   side: BorderSide(
-                    color: isSelected ? AppTheme.coastalBlue : AppTheme.borderBlueGrey,
+                    color: isSelected
+                        ? AppTheme.coastalBlue
+                        : AppTheme.borderBlueGrey,
                   ),
                 ),
                 onSelected: (selected) {
@@ -1773,14 +1807,20 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         Flexible(
                           child: Text(
                             "Calculating Optimal Routes & Schedules...",
-                            style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
                     )
                   : Text(
-                      hasItinerary ? "Regenerate Route Itinerary" : "Generate Travel Itinerary",
+                      hasItinerary
+                          ? "Regenerate Route Itinerary"
+                          : "Generate Travel Itinerary",
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
@@ -1825,7 +1865,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                   side: BorderSide(
-                    color: isSelected ? AppTheme.coastalBlue : AppTheme.borderBlueGrey,
+                    color: isSelected
+                        ? AppTheme.coastalBlue
+                        : AppTheme.borderBlueGrey,
                   ),
                 ),
                 onSelected: (sel) {
@@ -1852,7 +1894,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
               label: Text(
                 "Day $dayNum",
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
               ),
               selected: isSelected,
               selectedColor: color,
@@ -1950,7 +1995,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.08),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(18),
+                  ),
                   border: Border(
                     bottom: BorderSide(color: color.withValues(alpha: 0.15)),
                   ),
@@ -1961,7 +2008,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                     Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: color,
                             borderRadius: BorderRadius.circular(10),
@@ -2020,7 +2070,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                     // Real-time dynamic totals for this day (Zero overflow via horizontal scroll)
                     const SizedBox(height: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(10),
@@ -2030,13 +2083,25 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
-                            _buildMiniStat(Icons.flag_rounded, daySummary["stops"]!),
+                            _buildMiniStat(
+                              Icons.flag_rounded,
+                              daySummary["stops"]!,
+                            ),
                             const SizedBox(width: 16),
-                            _buildMiniStat(Icons.straighten_rounded, daySummary["km"]!),
+                            _buildMiniStat(
+                              Icons.straighten_rounded,
+                              daySummary["km"]!,
+                            ),
                             const SizedBox(width: 16),
-                            _buildMiniStat(Icons.schedule_rounded, daySummary["time"]!),
+                            _buildMiniStat(
+                              Icons.schedule_rounded,
+                              daySummary["time"]!,
+                            ),
                             const SizedBox(width: 16),
-                            _buildMiniStat(Icons.currency_rupee_rounded, daySummary["cost"]!),
+                            _buildMiniStat(
+                              Icons.currency_rupee_rounded,
+                              daySummary["cost"]!,
+                            ),
                           ],
                         ),
                       ),
@@ -2057,7 +2122,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         color: AppTheme.coastalBlue,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.near_me_rounded, color: Colors.white, size: 16),
+                      child: const Icon(
+                        Icons.near_me_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -2101,13 +2170,14 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                     final leg = (globalLegIdx < itineraryLegs.length)
                         ? itineraryLegs[globalLegIdx]
                         : (idx < rawLegs.length)
-                            ? ItineraryLeg.fromMap(Map<String, dynamic>.from(rawLegs[idx]))
-                            : null;
+                        ? ItineraryLeg.fromMap(
+                            Map<String, dynamic>.from(rawLegs[idx]),
+                          )
+                        : null;
 
                     return Column(
                       children: [
-                        if (leg != null)
-                          _buildLegRow(leg, globalLegIdx, color),
+                        if (leg != null) _buildLegRow(leg, globalLegIdx, color),
 
                         _buildPlaceCard(place, idx + 1, color, dayNum),
                       ],
@@ -2149,7 +2219,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     final Map<dynamic, dynamic> place = placeMap is Map ? placeMap : {};
     final name = place["name"]?.toString() ?? "";
     final description = place["description"]?.toString() ?? "";
-    final arrivalTime = place["arrivalTime"]?.toString() ?? place["time"]?.toString();
+    final arrivalTime =
+        place["arrivalTime"]?.toString() ?? place["time"]?.toString();
     final leaveTime = place["leaveTime"]?.toString();
     final duration = place["duration"]?.toString();
     final bestTime = place["bestTime"]?.toString();
@@ -2232,7 +2303,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                                 height: 1.25,
                               ),
                             ),
-                            if (arrivalTime != null && arrivalTime.isNotEmpty) ...[
+                            if (arrivalTime != null &&
+                                arrivalTime.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text(
                                 leaveTime != null && leaveTime.isNotEmpty
@@ -2249,7 +2321,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         ),
                       ),
                       Icon(
-                        isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                        isExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
                         color: AppTheme.textSlateSecondary,
                         size: 22,
                       ),
@@ -2271,7 +2345,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                   ],
 
                   if (isExpanded) ...[
-                    const Divider(height: 22, color: AppTheme.borderBlueGreyLight),
+                    const Divider(
+                      height: 22,
+                      color: AppTheme.borderBlueGreyLight,
+                    ),
                     if (description.isNotEmpty) ...[
                       Text(
                         description,
@@ -2288,7 +2365,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                       runSpacing: 8,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
                           decoration: BoxDecoration(
                             color: AppTheme.coastalBlueLight,
                             borderRadius: BorderRadius.circular(8),
@@ -2296,7 +2376,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.schedule_rounded, size: 12, color: AppTheme.coastalBlueDark),
+                              const Icon(
+                                Icons.schedule_rounded,
+                                size: 12,
+                                color: AppTheme.coastalBlueDark,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 "Hours: $openingHours",
@@ -2311,7 +2395,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         ),
                         if (bestTime != null && bestTime.isNotEmpty)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
                             decoration: BoxDecoration(
                               color: AppTheme.secondaryAmberLight,
                               borderRadius: BorderRadius.circular(8),
@@ -2319,7 +2406,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.wb_sunny_outlined, size: 12, color: AppTheme.secondaryAmberDark),
+                                const Icon(
+                                  Icons.wb_sunny_outlined,
+                                  size: 12,
+                                  color: AppTheme.secondaryAmberDark,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   "Best: $bestTime",
@@ -2351,11 +2442,17 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                       children: [
                         ElevatedButton.icon(
                           icon: const Icon(Icons.map_rounded, size: 14),
-                          label: const Text("View on Map", style: TextStyle(fontSize: 12)),
+                          label: const Text(
+                            "View on Map",
+                            style: TextStyle(fontSize: 12),
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: dayColor,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
                             visualDensity: VisualDensity.compact,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
@@ -2399,8 +2496,13 @@ class _ItineraryScreenState extends State<ItineraryScreen>
   // ── Leg Row with Transport Chips & Step Details ──
   Widget _buildLegRow(ItineraryLeg leg, int legIndex, Color dayColor) {
     final options = _ensureCompleteOptions(leg);
-    final defaultIdx = _determineDefaultOptionIndex(options, leg.distanceMeters);
-    final currentOptionIdx = (leg.selectedOptionIndex >= 0 && leg.selectedOptionIndex < options.length)
+    final defaultIdx = _determineDefaultOptionIndex(
+      options,
+      leg.distanceMeters,
+    );
+    final currentOptionIdx =
+        (leg.selectedOptionIndex >= 0 &&
+            leg.selectedOptionIndex < options.length)
         ? leg.selectedOptionIndex
         : defaultIdx;
     final activeOption = options[currentOptionIdx];
@@ -2461,26 +2563,34 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: isSelected ? Colors.white : AppTheme.textSlatePrimary,
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppTheme.textSlatePrimary,
                             ),
                           ),
                           selected: isSelected,
                           selectedColor: modeColor,
                           backgroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           visualDensity: VisualDensity.compact,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
                             side: BorderSide(
-                              color: isSelected ? modeColor : AppTheme.borderBlueGrey,
+                              color: isSelected
+                                  ? modeColor
+                                  : AppTheme.borderBlueGrey,
                             ),
                           ),
                           onSelected: (sel) {
                             if (sel && legIndex < itineraryLegs.length) {
                               setState(() {
-                                itineraryLegs[legIndex] =
-                                    leg.copyWithSelectedOption(optIdx);
+                                itineraryLegs[legIndex] = leg
+                                    .copyWithSelectedOption(optIdx);
 
                                 if (opt.mode == 'bus' ||
                                     opt.mode == 'train' ||
@@ -2509,19 +2619,28 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 ),
 
                 // Transit details badge: bus number / metro, boarding stop, alighting stop, departure time
-                if (activeOption.boardingStop != null || activeOption.departureTime != null) ...[
+                if (activeOption.boardingStop != null ||
+                    activeOption.departureTime != null) ...[
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      Icon(Icons.directions_transit_rounded, size: 12, color: activeModeColor),
+                      Icon(
+                        Icons.directions_transit_rounded,
+                        size: 12,
+                        color: activeModeColor,
+                      ),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           [
-                            if (activeOption.boardingStop != null) "Board at ${activeOption.boardingStop}",
-                            if (activeOption.alightingStop != null) "alight at ${activeOption.alightingStop}",
-                            if (activeOption.stopCount != null) "${activeOption.stopCount} stops",
-                            if (activeOption.departureTime != null) "Dep: ${activeOption.departureTime}",
+                            if (activeOption.boardingStop != null)
+                              "Board at ${activeOption.boardingStop}",
+                            if (activeOption.alightingStop != null)
+                              "alight at ${activeOption.alightingStop}",
+                            if (activeOption.stopCount != null)
+                              "${activeOption.stopCount} stops",
+                            if (activeOption.departureTime != null)
+                              "Dep: ${activeOption.departureTime}",
                           ].join(" • "),
                           style: const TextStyle(
                             fontSize: 11,
@@ -2552,7 +2671,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        isExpanded ? "Hide route steps" : "View step-by-step directions",
+                        isExpanded
+                            ? "Hide route steps"
+                            : "View step-by-step directions",
                         style: TextStyle(
                           fontSize: 11,
                           color: activeModeColor,
@@ -2560,7 +2681,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         ),
                       ),
                       Icon(
-                        isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                        isExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
                         size: 14,
                         color: activeModeColor,
                       ),
@@ -2597,7 +2720,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     if (opt.steps.isNotEmpty) {
       return opt.steps.map((st) {
         final isWalk = st.type.toLowerCase().contains('walk');
-        final icon = isWalk ? Icons.directions_walk_rounded : _getTransportIcon(opt.mode);
+        final icon = isWalk
+            ? Icons.directions_walk_rounded
+            : _getTransportIcon(opt.mode);
         final color = isWalk ? AppTheme.modeWalk : _getModeColor(opt.mode);
 
         return Padding(
@@ -2610,14 +2735,20 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               Expanded(
                 child: Text(
                   st.instruction,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.textSlatePrimary),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSlatePrimary,
+                  ),
                 ),
               ),
               if (st.duration != null && st.duration!.isNotEmpty) ...[
                 const SizedBox(width: 4),
                 Text(
                   st.duration!,
-                  style: const TextStyle(fontSize: 10, color: AppTheme.textSlateSecondary),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppTheme.textSlateSecondary,
+                  ),
                 ),
               ],
             ],
@@ -2626,7 +2757,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       }).toList();
     }
 
-    if (opt.mode == 'bus' || opt.mode == 'train' || opt.mode == 'metro' || opt.mode == 'transit') {
+    if (opt.mode == 'bus' ||
+        opt.mode == 'train' ||
+        opt.mode == 'metro' ||
+        opt.mode == 'transit') {
       final board = opt.boardingStop ?? 'Transit Stop';
       final alight = opt.alightingStop ?? leg.to;
       final line = opt.transitLine ?? 'Transit';
@@ -2690,7 +2824,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 11, color: AppTheme.textSlatePrimary),
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppTheme.textSlatePrimary,
+              ),
             ),
           ),
         ],
@@ -2725,7 +2862,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                     children: [
                       _buildShimmerBox(height: 20, width: 140, radius: 6),
                       const SizedBox(height: 8),
-                      _buildShimmerBox(height: 14, width: double.infinity, radius: 4),
+                      _buildShimmerBox(
+                        height: 14,
+                        width: double.infinity,
+                        radius: 4,
+                      ),
                       const SizedBox(height: 6),
                       _buildShimmerBox(height: 14, width: 180, radius: 4),
                       const SizedBox(height: 10),
@@ -2748,7 +2889,11 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  Widget _buildShimmerBox({required double height, required double width, double radius = 8}) {
+  Widget _buildShimmerBox({
+    required double height,
+    required double width,
+    double radius = 8,
+  }) {
     return AnimatedBuilder(
       animation: _shimmerAnimation,
       builder: (context, child) {

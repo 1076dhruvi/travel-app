@@ -2,6 +2,7 @@ import axios from "axios";
 
 // In-memory cache for leg routing calculations
 const routesCache = new Map();
+let googleRoutesUnavailable = false;
 
 /**
  * Decodes Google's Encoded Polyline algorithm into a list of [lat, lon] coordinates.
@@ -106,48 +107,65 @@ export async function computeLegRoute(origin, destination) {
   const options = [];
   let driveRouteData = null;
 
-  if (googleApiKey) {
+  if (googleApiKey && !googleRoutesUnavailable) {
     const modes = ["DRIVE", "TRANSIT", "WALK"];
 
-    for (const travelMode of modes) {
-      try {
-        const response = await axios.post(
-          "https://routes.googleapis.com/directions/v2:computeRoutes",
-          {
-            origin: {
-              location: {
-                latLng: {
-                  latitude: Number(origin.lat),
-                  longitude: Number(origin.lon),
+    const modeResponses = await Promise.all(
+      modes.map(async (travelMode) => {
+        try {
+          const response = await axios.post(
+            "https://routes.googleapis.com/directions/v2:computeRoutes",
+            {
+              origin: {
+                location: {
+                  latLng: {
+                    latitude: Number(origin.lat),
+                    longitude: Number(origin.lon),
+                  },
                 },
               },
-            },
-            destination: {
-              location: {
-                latLng: {
-                  latitude: Number(destination.lat),
-                  longitude: Number(destination.lon),
+              destination: {
+                location: {
+                  latLng: {
+                    latitude: Number(destination.lat),
+                    longitude: Number(destination.lon),
+                  },
                 },
               },
+              travelMode: travelMode,
+              computeAlternativeRoutes: travelMode !== "WALK",
             },
-            travelMode: travelMode,
-            computeAlternativeRoutes: travelMode !== "WALK",
-          },
-          {
-            headers: {
-              "Content-Type": "application/json",
-              "X-Goog-Api-Key": googleApiKey,
-              "X-Goog-FieldMask":
-                "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.transitDetails,routes.legs.steps.navigationInstruction,routes.legs.steps.travelMode,routes.legs.steps.localizedValues,routes.travelAdvisory.transitFare,routes.description",
-            },
-            timeout: 6000,
+            {
+              headers: {
+                "Content-Type": "application/json",
+                "X-Goog-Api-Key": googleApiKey,
+                "X-Goog-FieldMask":
+                  "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.transitDetails,routes.legs.steps.navigationInstruction,routes.legs.steps.travelMode,routes.legs.steps.localizedValues,routes.travelAdvisory.transitFare,routes.description",
+              },
+              timeout: 6000,
+            }
+          );
+          return { travelMode, response };
+        } catch (error) {
+          if (error.response?.status === 401 || error.response?.status === 403) {
+            googleRoutesUnavailable = true;
+            console.warn("Google Routes API is unauthorized; using route fallbacks.");
           }
-        );
+          return { travelMode, response: null };
+        }
+      })
+    );
 
+    for (const { travelMode, response } of modeResponses) {
+      if (response) {
         const routesList = response.data?.routes || [];
         for (const route of routesList) {
-          const durationSec = parseInt((route.duration || "0s").replace("s", ""), 10) || 300;
-          const distanceMeters = route.distanceMeters || Math.round(distKm * 1000);
+            const durationSec = parseInt((route.duration || "").replace("s", ""), 10);
+            const distanceMeters = Number(route.distanceMeters);
+            if (!Number.isFinite(durationSec) || durationSec <= 0 ||
+                !Number.isFinite(distanceMeters) || distanceMeters <= 0) {
+              continue;
+            }
           const polyline = decodePolyline(route.polyline?.encodedPolyline);
           const distKmVal = distanceMeters / 1000;
           const durationMins = Math.max(1, Math.round(durationSec / 60));
@@ -173,10 +191,7 @@ export async function computeLegRoute(origin, destination) {
               distance: `${distKmVal.toFixed(1)} km`,
               distanceMeters: distanceMeters,
               cost: autoFare.label,
-              polyline: polyline.length > 0 ? polyline : [
-                [Number(origin.lat), Number(origin.lon)],
-                [Number(destination.lat), Number(destination.lon)],
-              ],
+              polyline,
               steps: [
                 {
                   type: "drive",
@@ -196,10 +211,7 @@ export async function computeLegRoute(origin, destination) {
               distance: `${distKmVal.toFixed(1)} km`,
               distanceMeters: distanceMeters,
               cost: cabFare.label,
-              polyline: polyline.length > 0 ? polyline : [
-                [Number(origin.lat), Number(origin.lon)],
-                [Number(destination.lat), Number(destination.lon)],
-              ],
+              polyline,
               steps: [
                 {
                   type: "drive",
@@ -302,10 +314,7 @@ export async function computeLegRoute(origin, destination) {
               alightingStop: alightingStop,
               stopCount: stopCount > 0 ? stopCount : null,
               departureTime: departureTime,
-              polyline: polyline.length > 0 ? polyline : [
-                [Number(origin.lat), Number(origin.lon)],
-                [Number(destination.lat), Number(destination.lon)],
-              ],
+              polyline,
               steps: detailedSteps.length > 0 ? detailedSteps : [
                 {
                   type: "transit",
@@ -343,36 +352,32 @@ export async function computeLegRoute(origin, destination) {
             });
           }
         }
-      } catch (_) {}
+      }
     }
   }
 
   // Ensure Transit option exists; if no transit data from API, show "check locally" instead of hiding it
   const hasTransit = options.some((o) => o.mode === "bus" || o.mode === "train");
   if (!hasTransit) {
-    const transitMins = Math.max(8, Math.round(distKm * 3.5 + 5));
     options.push({
       mode: "bus",
       title: "Transit",
-      duration: `${transitMins} min`,
-      durationMinutes: transitMins,
-      durationSeconds: transitMins * 60,
-      distance: `${distKm.toFixed(1)} km`,
-      distanceMeters: Math.round(distKm * 1000),
+      duration: "check locally",
+      durationMinutes: 0,
+      durationSeconds: 0,
+      distance: "check locally",
+      distanceMeters: 0,
       cost: "check locally",
       transitLine: "check locally",
       boardingStop: null,
       alightingStop: null,
       stopCount: null,
       departureTime: null,
-      polyline: [
-        [Number(origin.lat), Number(origin.lon)],
-        [Number(destination.lat), Number(destination.lon)],
-      ],
+      polyline: [],
       steps: [
         {
           type: "transit",
-          instruction: `Local bus/transit to ${destination.name || "destination"} (check locally)`,
+          instruction: `Local bus/transit to ${destination.name || "destination"}; check locally`,
           lineName: "check locally",
         },
       ],
@@ -384,12 +389,9 @@ export async function computeLegRoute(origin, destination) {
   const hasCab = options.some((o) => o.mode === "cab");
 
   if (!hasAuto || !hasCab) {
-    let driveSec = Math.max(120, Math.round(distKm * 180));
-    let driveMeters = Math.round(distKm * 1000);
-    let drivePolyline = [
-      [Number(origin.lat), Number(origin.lon)],
-      [Number(destination.lat), Number(destination.lon)],
-    ];
+    let driveSec = null;
+    let driveMeters = null;
+    let drivePolyline = [];
 
     try {
       const osrmCar = await axios.get(
@@ -401,31 +403,46 @@ export async function computeLegRoute(origin, destination) {
         driveMeters = Math.round(carRoute.distance);
         driveSec = Math.round(carRoute.duration);
         drivePolyline = (carRoute.geometry?.coordinates || []).map((c) => [c[1], c[0]]);
+        if (
+          !Number.isFinite(driveMeters) ||
+          driveMeters <= 0 ||
+          !Number.isFinite(driveSec) ||
+          driveSec <= 0
+        ) {
+          driveMeters = null;
+          driveSec = null;
+          drivePolyline = [];
+        }
       }
     } catch (_) {}
 
-    const carKm = driveMeters / 1000;
-    const carMins = Math.max(1, Math.round(driveSec / 60));
-    const autoFare = calculateAutoFare(carKm, carMins);
-    const cabFare = calculateCabFare(carKm, carMins);
+    const hasDriveRoute = driveMeters != null && driveSec != null;
+    const carKm = hasDriveRoute ? driveMeters / 1000 : null;
+    const carMins = hasDriveRoute ? Math.max(1, Math.round(driveSec / 60)) : 0;
+    const autoFare = hasDriveRoute ? calculateAutoFare(carKm, carMins) : null;
+    const cabFare = hasDriveRoute ? calculateCabFare(carKm, carMins) : null;
 
     if (!hasAuto) {
       options.push({
         mode: "auto",
         title: "Auto",
-        duration: `${carMins} min`,
+        duration: hasDriveRoute ? `${carMins} min` : "check locally",
         durationMinutes: carMins,
-        durationSeconds: driveSec,
-        distance: `${carKm.toFixed(1)} km`,
-        distanceMeters: driveMeters,
-        cost: autoFare.label,
+        durationSeconds: hasDriveRoute ? driveSec : 0,
+        distance: hasDriveRoute ? `${carKm.toFixed(1)} km` : "check locally",
+        distanceMeters: hasDriveRoute ? driveMeters : 0,
+        cost: autoFare?.label || "check locally",
         polyline: drivePolyline,
         steps: [
           {
             type: "drive",
-            instruction: `Auto-rickshaw via road (${carKm.toFixed(1)} km)`,
-            duration: `${carMins} min`,
-            distance: `${carKm.toFixed(1)} km`,
+            instruction: hasDriveRoute
+              ? `Auto-rickshaw via road (${carKm.toFixed(1)} km)`
+              : "Auto-rickshaw route unavailable; check locally",
+            ...(hasDriveRoute ? {
+              duration: `${carMins} min`,
+              distance: `${carKm.toFixed(1)} km`,
+            } : {}),
           },
         ],
       });
@@ -435,19 +452,23 @@ export async function computeLegRoute(origin, destination) {
       options.push({
         mode: "cab",
         title: "Cab",
-        duration: `${carMins} min`,
+        duration: hasDriveRoute ? `${carMins} min` : "check locally",
         durationMinutes: carMins,
-        durationSeconds: driveSec,
-        distance: `${carKm.toFixed(1)} km`,
-        distanceMeters: driveMeters,
-        cost: cabFare.label,
+        durationSeconds: hasDriveRoute ? driveSec : 0,
+        distance: hasDriveRoute ? `${carKm.toFixed(1)} km` : "check locally",
+        distanceMeters: hasDriveRoute ? driveMeters : 0,
+        cost: cabFare?.label || "check locally",
         polyline: drivePolyline,
         steps: [
           {
             type: "drive",
-            instruction: `Drive or cab via road (${carKm.toFixed(1)} km)`,
-            duration: `${carMins} min`,
-            distance: `${carKm.toFixed(1)} km`,
+            instruction: hasDriveRoute
+              ? `Drive or cab via road (${carKm.toFixed(1)} km)`
+              : "Drive or cab route unavailable; check locally",
+            ...(hasDriveRoute ? {
+              duration: `${carMins} min`,
+              distance: `${carKm.toFixed(1)} km`,
+            } : {}),
           },
         ],
       });
@@ -457,26 +478,20 @@ export async function computeLegRoute(origin, destination) {
   // Ensure Walk option exists
   const hasWalk = options.some((o) => o.mode === "walk");
   if (!hasWalk) {
-    const walkMins = Math.max(2, Math.round((distKm / 4.5) * 60));
     options.push({
       mode: "walk",
       title: "Walk",
-      duration: `${walkMins} min`,
-      durationMinutes: walkMins,
-      durationSeconds: walkMins * 60,
-      distance: `${distKm.toFixed(1)} km`,
-      distanceMeters: Math.round(distKm * 1000),
-      cost: "Free",
-      polyline: [
-        [Number(origin.lat), Number(origin.lon)],
-        [Number(destination.lat), Number(destination.lon)],
-      ],
+      duration: "check locally",
+      durationMinutes: 0,
+      durationSeconds: 0,
+      distance: "check locally",
+      distanceMeters: 0,
+      cost: "check locally",
+      polyline: [],
       steps: [
         {
           type: "walk",
-          instruction: `Walk to ${destination.name || "destination"} (${distKm.toFixed(1)} km)`,
-          duration: `${walkMins} min`,
-          distance: `${distKm.toFixed(1)} km`,
+          instruction: `Walk to ${destination.name || "destination"}; check locally`,
         },
       ],
     });
@@ -496,18 +511,33 @@ export async function computeLegRoute(origin, destination) {
   // Default selection: walk if under 1 km (< 1000 m), otherwise the fastest option.
   let selectedIdx = 0;
   if (distKm < 1.0) {
-    const walkIdx = uniqueOptions.findIndex((o) => o.mode === "walk");
+    const walkIdx = uniqueOptions.findIndex(
+      (o) => o.mode === "walk" && o.distanceMeters > 0 && o.durationSeconds > 0
+    );
     if (walkIdx !== -1) {
       selectedIdx = walkIdx;
     } else {
-      selectedIdx = 0;
+      let minSec = Infinity;
+      uniqueOptions.forEach((option, index) => {
+        if (
+          option.distanceMeters > 0 &&
+          option.durationSeconds > 0 &&
+          option.durationSeconds < minSec
+        ) {
+          minSec = option.durationSeconds;
+          selectedIdx = index;
+        }
+      });
     }
   } else {
     // Pick the fastest option by durationSeconds
     let minSec = Infinity;
     let fastestIdx = 0;
     for (let i = 0; i < uniqueOptions.length; i++) {
-      const sec = uniqueOptions[i].durationSeconds || 999999;
+      const sec =
+        uniqueOptions[i].distanceMeters > 0
+          ? uniqueOptions[i].durationSeconds || 999999
+          : 999999;
       if (sec < minSec) {
         minSec = sec;
         fastestIdx = i;

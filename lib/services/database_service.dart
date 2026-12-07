@@ -1,4 +1,3 @@
-
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import '../models/trip.dart';
@@ -165,34 +164,26 @@ class DatabaseService {
             )
           ''');
 
-          final tripColumns = await db.rawQuery(
-            'PRAGMA table_info(trips)',
-          );
+          final tripColumns = await db.rawQuery('PRAGMA table_info(trips)');
 
           final hasCoverImage = tripColumns.any(
             (col) => col['name'] == 'cover_image',
           );
 
           if (!hasCoverImage) {
-            await db.execute(
-              "ALTER TABLE trips ADD COLUMN cover_image TEXT",
-            );
+            await db.execute("ALTER TABLE trips ADD COLUMN cover_image TEXT");
           }
         }
 
         if (oldVersion < 7) {
-          final columns = await db.rawQuery(
-            'PRAGMA table_info(notes)',
-          );
+          final columns = await db.rawQuery('PRAGMA table_info(notes)');
 
           final exists = columns.any(
             (column) => column['name'] == 'reminder_time',
           );
 
           if (!exists) {
-            await db.execute(
-              'ALTER TABLE notes ADD COLUMN reminder_time TEXT',
-            );
+            await db.execute('ALTER TABLE notes ADD COLUMN reminder_time TEXT');
           }
         }
 
@@ -262,11 +253,7 @@ class DatabaseService {
   Future<Map<String, dynamic>?> getTrip(int id) async {
     final db = await database;
 
-    final result = await db.query(
-      'trips',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final result = await db.query('trips', where: 'id = ?', whereArgs: [id]);
 
     if (result.isNotEmpty) {
       return result.first;
@@ -286,19 +273,12 @@ class DatabaseService {
     );
   }
 
-  Future<void> updateTripBudget(
-    int tripId,
-    double budget,
-    int days,
-  ) async {
+  Future<void> updateTripBudget(int tripId, double budget, int days) async {
     final db = await database;
 
     await db.update(
       'trips',
-      {
-        'budget': budget,
-        'days': days,
-      },
+      {'budget': budget, 'days': days},
       where: 'id = ?',
       whereArgs: [tripId],
     );
@@ -307,47 +287,19 @@ class DatabaseService {
   Future<int> deleteTrip(int id) async {
     final db = await database;
 
-    await db.delete(
-      'packing_items',
-      where: 'trip_id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('packing_items', where: 'trip_id = ?', whereArgs: [id]);
 
-    await db.delete(
-      'travel_documents',
-      where: 'trip_id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('travel_documents', where: 'trip_id = ?', whereArgs: [id]);
 
-    await db.delete(
-      'expenses',
-      where: 'trip_id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('expenses', where: 'trip_id = ?', whereArgs: [id]);
 
-    await db.delete(
-      'notes',
-      where: 'trip_id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('notes', where: 'trip_id = ?', whereArgs: [id]);
 
-    await db.delete(
-      'itinerary_chunks',
-      where: 'trip_id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('itinerary_chunks', where: 'trip_id = ?', whereArgs: [id]);
 
-    await db.delete(
-      'itineraries',
-      where: 'trip_id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('itineraries', where: 'trip_id = ?', whereArgs: [id]);
 
-    return await db.delete(
-      'trips',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('trips', where: 'id = ?', whereArgs: [id]);
   }
 
   // =========================================================
@@ -364,22 +316,17 @@ class DatabaseService {
     debugPrint("ITINERARY SAVE: Data length = ${jsonData.length}");
 
     await db.transaction((txn) async {
-      // Remove previously saved chunks.
-      await txn.delete(
+      final batch = txn.batch();
+      batch.delete(
         'itinerary_chunks',
         where: 'trip_id = ?',
         whereArgs: [tripId],
       );
 
-      // Keep the original itinerary row small.
-      await txn.insert(
-        'itineraries',
-        {
-          'trip_id': tripId,
-          'data': '',
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      batch.insert('itineraries', {
+        'trip_id': tripId,
+        'data': '',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
 
       // Split and save JSON into smaller pieces.
       int start = 0;
@@ -404,7 +351,7 @@ class DatabaseService {
 
         final chunk = jsonData.substring(start, end);
 
-        await txn.insert('itinerary_chunks', {
+        batch.insert('itinerary_chunks', {
           'trip_id': tripId,
           'chunk_index': chunkIndex,
           'chunk_data': chunk,
@@ -414,6 +361,7 @@ class DatabaseService {
         chunkIndex++;
       }
 
+      await batch.commit(noResult: true);
       debugPrint("ITINERARY SAVE: Saved $chunkIndex chunks");
     });
 
@@ -434,14 +382,11 @@ class DatabaseService {
 
     if (lengthResult.isEmpty) return;
 
-    final totalLength =
-        lengthResult.first['data_length'] as int? ?? 0;
+    final totalLength = lengthResult.first['data_length'] as int? ?? 0;
 
     if (totalLength == 0) return;
 
-    debugPrint(
-      "ITINERARY MIGRATION: $totalLength characters",
-    );
+    debugPrint("ITINERARY MIGRATION: $totalLength characters");
 
     int position = 1;
     int chunkIndex = 0;
@@ -452,20 +397,13 @@ class DatabaseService {
         'substr(data, ?, ?) AS chunk, '
         'length(substr(data, ?, ?)) AS chunk_length '
         'FROM itineraries WHERE trip_id = ?',
-        [
-          position,
-          _chunkSize,
-          position,
-          _chunkSize,
-          tripId,
-        ],
+        [position, _chunkSize, position, _chunkSize, tripId],
       );
 
       if (result.isEmpty) break;
 
       final chunk = result.first['chunk'] as String?;
-      final chunkLength =
-          result.first['chunk_length'] as int? ?? 0;
+      final chunkLength = result.first['chunk_length'] as int? ?? 0;
 
       if (chunk == null || chunk.isEmpty || chunkLength == 0) {
         break;
@@ -490,9 +428,7 @@ class DatabaseService {
       whereArgs: [tripId],
     );
 
-    debugPrint(
-      "ITINERARY MIGRATION: Saved $chunkIndex chunks",
-    );
+    debugPrint("ITINERARY MIGRATION: Saved $chunkIndex chunks");
   }
 
   Future<String?> getItinerary(int tripId) async {
@@ -504,8 +440,7 @@ class DatabaseService {
       [tripId],
     );
 
-    var chunkCount =
-        countResult.first['total'] as int? ?? 0;
+    var chunkCount = countResult.first['total'] as int? ?? 0;
 
     // Migrate an old itinerary if it has not been chunked yet.
     if (chunkCount == 0) {
@@ -516,8 +451,7 @@ class DatabaseService {
           [tripId],
         );
 
-        final existingCount =
-            existingChunks.first['total'] as int? ?? 0;
+        final existingCount = existingChunks.first['total'] as int? ?? 0;
 
         if (existingCount == 0) {
           await _migrateLegacyItinerary(txn, tripId);
@@ -530,8 +464,7 @@ class DatabaseService {
         [tripId],
       );
 
-      chunkCount =
-          countResult.first['total'] as int? ?? 0;
+      chunkCount = countResult.first['total'] as int? ?? 0;
     }
 
     if (chunkCount == 0) return null;
@@ -576,25 +509,17 @@ class DatabaseService {
   // PACKING ITEMS
   // =========================================================
 
-  Future<int> insertPackingItem(
-    int tripId,
-    String name,
-  ) async {
+  Future<int> insertPackingItem(int tripId, String name) async {
     final db = await database;
 
-    return await db.insert(
-      'packing_items',
-      {
-        'trip_id': tripId,
-        'name': name,
-        'done': 0,
-      },
-    );
+    return await db.insert('packing_items', {
+      'trip_id': tripId,
+      'name': name,
+      'done': 0,
+    });
   }
 
-  Future<List<Map<String, dynamic>>> getPackingItems(
-    int tripId,
-  ) async {
+  Future<List<Map<String, dynamic>>> getPackingItems(int tripId) async {
     final db = await database;
 
     return await db.query(
@@ -605,17 +530,12 @@ class DatabaseService {
     );
   }
 
-  Future<int> updatePackingItem(
-    int id,
-    bool done,
-  ) async {
+  Future<int> updatePackingItem(int id, bool done) async {
     final db = await database;
 
     return await db.update(
       'packing_items',
-      {
-        'done': done ? 1 : 0,
-      },
+      {'done': done ? 1 : 0},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -624,32 +544,20 @@ class DatabaseService {
   Future<int> deletePackingItem(int id) async {
     final db = await database;
 
-    return await db.delete(
-      'packing_items',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('packing_items', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<void> deletePackingItemsByTrip(
-    int tripId,
-  ) async {
+  Future<void> deletePackingItemsByTrip(int tripId) async {
     final db = await database;
 
-    await db.delete(
-      'packing_items',
-      where: 'trip_id = ?',
-      whereArgs: [tripId],
-    );
+    await db.delete('packing_items', where: 'trip_id = ?', whereArgs: [tripId]);
   }
 
   // =========================================================
   // TRAVEL DOCUMENTS
   // =========================================================
 
-  Future<int> insertDocument(
-    TravelDocument doc,
-  ) async {
+  Future<int> insertDocument(TravelDocument doc) async {
     final db = await database;
 
     return await db.insert(
@@ -659,9 +567,7 @@ class DatabaseService {
     );
   }
 
-  Future<List<TravelDocument>> getDocuments(
-    int tripId,
-  ) async {
+  Future<List<TravelDocument>> getDocuments(int tripId) async {
     final db = await database;
 
     final maps = await db.query(
@@ -725,11 +631,7 @@ class DatabaseService {
   Future<int> deleteNote(int id) async {
     final db = await database;
 
-    return await db.delete(
-      'notes',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('notes', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> toggleNotePin(Note note) async {
@@ -737,9 +639,7 @@ class DatabaseService {
 
     await db.update(
       'notes',
-      {
-        'is_pinned': note.isPinned ? 0 : 1,
-      },
+      {'is_pinned': note.isPinned ? 0 : 1},
       where: 'id = ?',
       whereArgs: [note.id],
     );
@@ -758,21 +658,16 @@ class DatabaseService {
   ) async {
     final db = await database;
 
-    await db.insert(
-      'expenses',
-      {
-        'trip_id': tripId,
-        'title': title,
-        'amount': amount,
-        'category': category,
-        'date': date,
-      },
-    );
+    await db.insert('expenses', {
+      'trip_id': tripId,
+      'title': title,
+      'amount': amount,
+      'category': category,
+      'date': date,
+    });
   }
 
-  Future<List<Map<String, dynamic>>> getExpenses(
-    int tripId,
-  ) async {
+  Future<List<Map<String, dynamic>>> getExpenses(int tripId) async {
     final db = await database;
 
     return await db.query(
@@ -786,10 +681,6 @@ class DatabaseService {
   Future<void> deleteExpense(int id) async {
     final db = await database;
 
-    await db.delete(
-      'expenses',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    await db.delete('expenses', where: 'id = ?', whereArgs: [id]);
   }
 }

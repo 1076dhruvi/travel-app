@@ -5,6 +5,8 @@ const API_KEY = process.env.GEOAPIFY_API_KEY;
 const GEOCODING_URL =
     "https://api.geoapify.com/v1/geocode/search";
 
+const destinationGeocodeCache = new Map();
+const destinationGeocodeInFlight = new Map();
 
 // ============================================================
 // HELPERS
@@ -94,6 +96,28 @@ const getPlaceParts = (placeName) => {
 // ============================================================
 
 const geocodeDestination = async (city) => {
+    const cacheKey = normalize(city);
+    if (destinationGeocodeCache.has(cacheKey)) {
+        return destinationGeocodeCache.get(cacheKey);
+    }
+    if (destinationGeocodeInFlight.has(cacheKey)) {
+        return destinationGeocodeInFlight.get(cacheKey);
+    }
+
+    const lookup = geocodeDestinationUncached(city);
+    destinationGeocodeInFlight.set(cacheKey, lookup);
+    try {
+        const result = await lookup;
+        if (result) {
+            destinationGeocodeCache.set(cacheKey, result);
+        }
+        return result;
+    } finally {
+        destinationGeocodeInFlight.delete(cacheKey);
+    }
+};
+
+const geocodeDestinationUncached = async (city) => {
 
     const destination = getDestinationParts(city);
 
@@ -114,7 +138,8 @@ const geocodeDestination = async (city) => {
                         apiKey: API_KEY,
                         filter: "countrycode:in",
                         limit: 5
-                    }
+                    },
+                    timeout: 6000
                 }
             );
 
@@ -395,11 +420,6 @@ const scoreResult = (
                 Number(p.lon)
             );
 
-        console.log(
-            `Candidate: ${p.formatted} | ${distance.toFixed(1)} km`
-        );
-
-
         // Very close = strong bonus
         if (distance <= 10) {
             score += 30;
@@ -430,14 +450,6 @@ export const geocodePlace = async (
     placeName,
     city
 ) => {
-
-    console.log("\n=================================");
-    console.log("GEOCODING");
-    console.log("PLACE:", placeName);
-    console.log("DESTINATION:", city);
-    console.log("=================================");
-
-
     try {
 
         if (!placeName) {
@@ -475,22 +487,6 @@ export const geocodePlace = async (
 
         const destination =
             getDestinationParts(city);
-
-
-        console.log(
-            "PLACE NAME:",
-            cleanedPlace
-        );
-
-        console.log(
-            "LOCALITY:",
-            locality
-        );
-
-        console.log(
-            "DESTINATION:",
-            destination
-        );
 
 
         // ----------------------------------------------------
@@ -545,52 +541,34 @@ export const geocodePlace = async (
             [...new Set(queries)];
 
 
-        let allCandidates = [];
+        const allCandidates = [];
+        let queriesAttempted = 0;
+        const confidentMatchScore = 160;
 
-
-        // ----------------------------------------------------
-        // SEARCH ALL QUERIES
-        // ----------------------------------------------------
-
-        for (const query of uniqueQueries) {
-
-            console.log(
-                "\nSEARCHING:",
-                query
+        for (let offset = 0; offset < uniqueQueries.length; offset += 2) {
+            const queryBatch = uniqueQueries.slice(offset, offset + 2);
+            queriesAttempted += queryBatch.length;
+            const batchResults = await Promise.all(
+                queryBatch.map(async (query) => {
+                    try {
+                        const response = await axios.get(GEOCODING_URL, {
+                            params: {
+                                text: query,
+                                apiKey: API_KEY,
+                                filter: "countrycode:in",
+                                limit: 10,
+                            },
+                            timeout: 6000,
+                        });
+                        return response.data?.features || [];
+                    } catch (error) {
+                        console.warn("Geocoding query failed:", error.message);
+                        return [];
+                    }
+                })
             );
 
-
-            try {
-
-                const response =
-                    await axios.get(
-                        GEOCODING_URL,
-                        {
-                            params: {
-
-                                text: query,
-
-                                apiKey: API_KEY,
-
-                                filter:
-                                    "countrycode:in",
-
-                                limit: 10
-                            }
-                        }
-                    );
-
-
-                const features =
-                    response.data?.features || [];
-
-
-                console.log(
-                    "RESULTS:",
-                    features.length
-                );
-
-
+            for (const features of batchResults) {
                 for (const feature of features) {
 
                     const p =
@@ -619,16 +597,10 @@ export const geocodePlace = async (
                         feature,
                         score
                     });
-
                 }
-
-            } catch (error) {
-
-                console.log(
-                    "SEARCH FAILED:",
-                    query
-                );
-
+            }
+            if (allCandidates.some((candidate) => candidate.score >= confidentMatchScore)) {
+                break;
             }
         }
 
@@ -675,46 +647,6 @@ export const geocodePlace = async (
 
 
         // ----------------------------------------------------
-        // DEBUG
-        // ----------------------------------------------------
-
-        console.log(
-            "\nCANDIDATE RESULTS:"
-        );
-
-
-        uniqueCandidates
-            .slice(0, 10)
-            .forEach(
-                (candidate, index) => {
-
-                    console.log(
-                        `${index + 1}.`,
-                        candidate.feature
-                            .properties
-                            ?.formatted
-                    );
-
-                    console.log(
-                        "   SCORE:",
-                        candidate.score
-                    );
-
-                    console.log(
-                        "   COORD:",
-                        candidate.feature
-                            .properties
-                            ?.lat,
-                        candidate.feature
-                            .properties
-                            ?.lon
-                    );
-
-                }
-            );
-
-
-        // ----------------------------------------------------
         // NO RESULTS
         // ----------------------------------------------------
 
@@ -748,25 +680,9 @@ export const geocodePlace = async (
             best.feature.properties;
 
 
-        console.log(
-            "\nSELECTED:"
+        console.info(
+            `Geocoded "${placeName}" after ${queriesAttempted} search ${queriesAttempted === 1 ? "query" : "queries"} (score ${best.score}).`
         );
-
-        console.log(
-            properties.formatted
-        );
-
-        console.log(
-            "SCORE:",
-            best.score
-        );
-
-        console.log(
-            "COORDINATES:",
-            properties.lat,
-            properties.lon
-        );
-
 
         return {
 

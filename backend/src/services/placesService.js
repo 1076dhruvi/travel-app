@@ -1,8 +1,18 @@
 import axios from "axios";
 import { geocodePlace } from "./geocodeService.js";
+import { haversineDistanceKm } from "./routesService.js";
 
 // In-memory cache for place details to prevent redundant API calls
 const placesCache = new Map();
+const placeDetailsInFlight = new Map();
+let googlePlacesNewUnavailable = false;
+let googlePlacesLegacyUnavailable = false;
+
+const isAuthorizationFailure = (error) =>
+  error.response?.status === 401 || error.response?.status === 403;
+const isGoogleAuthorizationResponse = (data) =>
+  [401, 403].includes(data?.error?.code) ||
+  ["REQUEST_DENIED", "PERMISSION_DENIED"].includes(data?.status);
 
 const PLACE_FIELD_MASK =
   "places.id,places.displayName,places.formattedAddress,places.location,places.regularOpeningHours,places.currentOpeningHours,places.businessStatus,places.rating,places.userRatingCount,places.types,places.primaryType";
@@ -61,7 +71,7 @@ const PROMENADE_NAME =
 export function classifyAttraction(place = {}, requestedName = "", interests = []) {
   const interestText = (interests || []).join(" ").toLowerCase();
   const wantsFood = /\b(food|dining|restaurant|cafe|culinary|street food)\b/.test(interestText);
-  const wantsShopping = /\b(shopping|market|bazaar|street shopping)\b/.test(interestText);
+  const wantsShopping = /\b(shopping|markets?|bazaars?|street shopping)\b/.test(interestText);
 
   const name = `${place.name || ""} ${requestedName || ""}`.toLowerCase();
   const rawCat = (place.category || "").toLowerCase();
@@ -95,7 +105,7 @@ export function classifyAttraction(place = {}, requestedName = "", interests = [
 function classifyBySightseeingCategory({ name, rawCat, resultType, types, wantsFood, wantsShopping, isPromenade }) {
   const hasSightseeingType =
     types.some((t) => SIGHTSEEING_TYPES.has(t)) ||
-    /^(tourism|entertainment\.(museum|culture|zoo|aquarium|planetarium)|beach|national_park|leisure\.park|religion\.place_of_worship|building\.place_of_worship|heritage)/.test(rawCat) ||
+    /^(tourism|entertainment\.(museum|culture|zoo|aquarium|planetarium)|beach|national_park|leisure\.park|religion\.place_of_worship|building\.(place_of_worship|historic)|heritage|historic)/.test(rawCat) ||
     /(cave|monument|memorial|archaeological)/.test(rawCat);
   const hasRejectedType =
     types.some((t) => REJECTED_TYPES.has(t)) ||
@@ -114,7 +124,7 @@ function classifyBySightseeingCategory({ name, rawCat, resultType, types, wantsF
     return { tier: "primary", category: "Temple & Spiritual Landmark", allowed: true };
   if (/\b(beach|chowpatty|juhu|versova|aksa|madh|marve|gorai|girgaon)\b/.test(name) || types.includes("beach") || rawCat.startsWith("beach"))
     return { tier: "primary", category: "Beach & Coastal Spot", allowed: true };
-  if (/\b(national park|sanctuary|flamingo|mangrove|botanical|garden|gardens|park|forest|lake|hanging garden|kamala nehru|priyadarshini|five gardens|veermata jijabai|byculla zoo|taraporewala|aquarium)\b/.test(name) || types.includes("national_park") || types.includes("park") || types.includes("zoo") || types.includes("aquarium") || /^(national_park|leisure\.park|natural)/.test(rawCat))
+  if (/\b(national park|sanctuary|flamingo|mangrove|botanical|garden|gardens|park|forest|lake|spice farm|plantation|coffee estate|tea garden|hanging garden|kamala nehru|priyadarshini|five gardens|veermata jijabai|byculla zoo|taraporewala|aquarium)\b/.test(name) || types.includes("national_park") || types.includes("park") || types.includes("zoo") || types.includes("aquarium") || /^(national_park|leisure\.park|natural)/.test(rawCat))
     return { tier: "primary", category: "Park, Garden & Nature", allowed: true };
   if (/\b(gateway of india|arch|monument|memorial|asiatic society|rajabai|clock tower|victoria terminus|chhatrapati shivaji terminus|cst|csmt|flora fountain|horniman circle|banganga|dhobi ghat|khada parsi|david sassoon|amphitheatre|viewpoint|malabar hill|global vipassana)\b/.test(name) || hasSightseeingType)
     return { tier: "primary", category: "Historical Monument & Landmark", allowed: true };
@@ -130,6 +140,22 @@ function classifyBySightseeingCategory({ name, rawCat, resultType, types, wantsF
       category: isPromenade ? "Scenic Promenade / Landmark" : "Market & Shopping Street",
       allowed: true,
     };
+  }
+
+  const isFoodPlace =
+    rawCat.startsWith("catering.restaurant") ||
+    rawCat.startsWith("catering.cafe") ||
+    rawCat.startsWith("catering.food_court") ||
+    rawCat.startsWith("commercial.food_and_drink") ||
+    types.some(
+      (type) =>
+        ["restaurant", "cafe", "food_court"].includes(type) ||
+        /^(catering\.(restaurant|cafe|food_court)|commercial\.food_and_drink)/.test(
+          type
+        )
+    );
+  if (wantsFood && isFoodPlace) {
+    return { tier: "primary", category: "Food & Dining", allowed: true };
   }
 
   return { tier: "rejected", category: "Unverified / Generic Place", allowed: false, reason: `unverified category (${rawCat || resultType || "none"})` };
@@ -163,14 +189,20 @@ function isClosedToday(regularOpeningHours) {
  * Discover real, well-reviewed attractions near a destination via Google Places text search.
  * Used to top up days when Gemini suggestions fail verification. Returns [] without a Google key.
  */
-export async function discoverAttractions(destination, extraQuery = "top tourist attractions", max = 20, cityCenter = null) {
+export async function discoverAttractions(
+  destination,
+  extraQuery = "top tourist attractions",
+  max = 20,
+  cityCenter = null,
+  interests = []
+) {
   const googleApiKey =
     process.env["GOOGLE_PLACES_API_KEY"] ||
     process.env["GOOGLE_MAPS_API_KEY"] ||
     process.env["GOOGLE_API_KEY"] ||
     process.env["GEMINI_API_KEY"];
 
-  if (googleApiKey && destination) {
+  if (googleApiKey && !googlePlacesNewUnavailable && destination) {
     try {
       const response = await axios.post(
         "https://places.googleapis.com/v1/places:searchText",
@@ -184,6 +216,9 @@ export async function discoverAttractions(destination, extraQuery = "top tourist
           timeout: 8000,
         }
       );
+      if (isGoogleAuthorizationResponse(response.data)) {
+        googlePlacesNewUnavailable = true;
+      }
       const list = (response.data?.places || [])
         .filter(
           (p) =>
@@ -207,12 +242,15 @@ export async function discoverAttractions(destination, extraQuery = "top tourist
             closedToday: isClosedToday(p.regularOpeningHours),
             source: "google",
           };
-          const cls = classifyAttraction(item, item.name);
+          const cls = classifyAttraction(item, item.name, interests);
           return { ...item, category: cls.category, tier: cls.tier, allowed: cls.allowed };
         })
         .filter((p) => p.allowed && p.tier === "primary");
       if (list.length > 0) return list;
     } catch (err) {
+      if (isAuthorizationFailure(err)) {
+        googlePlacesNewUnavailable = true;
+      }
       console.warn("Google attraction discovery error:", err.message);
     }
   }
@@ -221,9 +259,28 @@ export async function discoverAttractions(destination, extraQuery = "top tourist
   const geoKey = process.env["GEOAPIFY_API_KEY"];
   if (geoKey && cityCenter && cityCenter.lat != null && cityCenter.lon != null) {
     try {
+      const interestText = (interests || []).join(" ").toLowerCase();
+      const categories = new Set([
+        "tourism.sights",
+        "entertainment.museum",
+        "entertainment.planetarium",
+        "entertainment.zoo",
+        "entertainment.aquarium",
+        "beach",
+        "national_park",
+      ]);
+      if (/\b(markets?|shopping|bazaars?)\b/.test(interestText)) {
+        categories.add("commercial.marketplace");
+      }
+      if (/\b(food|dining|restaurant|cafe|culinary|street food)\b/.test(interestText)) {
+        categories.add("catering.restaurant");
+        categories.add("catering.cafe");
+        categories.add("commercial.food_and_drink");
+      }
+
       const res = await axios.get("https://api.geoapify.com/v2/places", {
         params: {
-          categories: "tourism.sights,entertainment.museum,entertainment.planetarium,entertainment.zoo,entertainment.aquarium,beach,national_park",
+          categories: [...categories].join(","),
           filter: `circle:${cityCenter.lon},${cityCenter.lat},25000`,
           limit: Math.min(max * 2, 50),
           apiKey: geoKey,
@@ -242,12 +299,18 @@ export async function discoverAttractions(destination, extraQuery = "top tourist
             lon: Number(p.lon),
             openingHours: p.opening_hours || "check locally",
             address: p.formatted || "",
+            preferredArea:
+              p.suburb ||
+              p.city_district ||
+              p.district ||
+              p.county ||
+              "",
             types: cats,
             category: cats.join(","),
             closedToday: false,
             source: "geoapify",
           };
-          const cls = classifyAttraction(item, item.name);
+          const cls = classifyAttraction(item, item.name, interests);
           return { ...item, category: cls.category, tier: cls.tier, allowed: cls.allowed };
         })
         .filter((p) => p.allowed && p.tier === "primary");
@@ -256,6 +319,110 @@ export async function discoverAttractions(destination, extraQuery = "top tourist
     }
   }
   return [];
+}
+
+/**
+ * Discover real Geoapify places in the selected starting area's reachable vicinity.
+ * The controller uses these results before broad city suggestions to seed Day 1.
+ */
+export async function discoverAttractionsNearStart(startPoint, interests = [], max = 50) {
+  const lat = Number(startPoint?.lat);
+  const lon = Number(startPoint?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+
+  const geoKey = process.env["GEOAPIFY_API_KEY"];
+  if (!geoKey) {
+    console.warn("Geoapify nearby discovery skipped: GEOAPIFY_API_KEY is not configured.");
+    return [];
+  }
+
+  const interestText = (interests || []).join(" ").toLowerCase();
+  const categories = new Set([
+    "tourism.sights",
+    "entertainment.museum",
+    "entertainment.planetarium",
+    "entertainment.zoo",
+    "entertainment.aquarium",
+    "beach",
+    "national_park",
+  ]);
+  if (/\b(markets?|shopping|bazaars?)\b/.test(interestText)) {
+    categories.add("commercial.marketplace");
+  }
+  if (/\b(food|dining|restaurant|cafe|culinary|street food)\b/.test(interestText)) {
+    categories.add("catering.restaurant");
+    categories.add("catering.cafe");
+    categories.add("commercial.food_and_drink");
+  }
+
+  try {
+    const response = await axios.get("https://api.geoapify.com/v2/places", {
+      params: {
+        categories: [...categories].join(","),
+        filter: `circle:${lon},${lat},12000`,
+        bias: `proximity:${lon},${lat}`,
+        limit: Math.min(max, 50),
+        apiKey: geoKey,
+      },
+      timeout: 8000,
+    });
+
+    return (response.data?.features || [])
+      .map((feature) => feature.properties || {})
+      .filter((place) => {
+        const placeLat = Number(place.lat);
+        const placeLon = Number(place.lon);
+        return (
+          place.name &&
+          place.name.trim().length > 2 &&
+          Number.isFinite(placeLat) &&
+          Number.isFinite(placeLon)
+        );
+      })
+      .map((place) => {
+        const types = Array.isArray(place.categories) ? place.categories : [];
+        const item = {
+          placeId: place.place_id || `${place.lat},${place.lon}`,
+          name: place.name.trim(),
+          lat: Number(place.lat),
+          lon: Number(place.lon),
+          openingHours: place.opening_hours || "check locally",
+          address: place.formatted || place.address_line1 || "",
+          preferredArea:
+            place.suburb ||
+            place.city_district ||
+            place.district ||
+            place.county ||
+            "",
+          types,
+          category: types.join(","),
+          closedToday: false,
+          source: "geoapify",
+          distanceFromStartKm: haversineDistanceKm(
+            lat,
+            lon,
+            Number(place.lat),
+            Number(place.lon)
+          ),
+        };
+        const classification = classifyAttraction(
+          item,
+          item.name,
+          interests
+        );
+        return {
+          ...item,
+          category: classification.category,
+          tier: classification.tier,
+          allowed: classification.allowed,
+        };
+      })
+      .filter((place) => place.allowed && place.tier === "primary")
+      .sort((a, b) => a.distanceFromStartKm - b.distanceFromStartKm);
+  } catch (error) {
+    console.warn("Geoapify nearby attraction discovery error:", error.message);
+    return [];
+  }
 }
 
 /**
@@ -328,6 +495,28 @@ export async function getPlaceDetails(placeName, city = "") {
   if (placesCache.has(cacheKey)) {
     return placesCache.get(cacheKey);
   }
+  if (placeDetailsInFlight.has(cacheKey)) {
+    return placeDetailsInFlight.get(cacheKey);
+  }
+
+  const lookup = fetchPlaceDetails(placeName, city);
+  placeDetailsInFlight.set(cacheKey, lookup);
+  try {
+    return await lookup;
+  } finally {
+    placeDetailsInFlight.delete(cacheKey);
+  }
+}
+
+async function fetchPlaceDetails(placeName, city = "") {
+  if (!placeName || typeof placeName !== "string") {
+    return null;
+  }
+
+  const cacheKey = `${city.toLowerCase()}_${placeName.toLowerCase()}`.trim();
+  if (placesCache.has(cacheKey)) {
+    return placesCache.get(cacheKey);
+  }
 
   const googleApiKey =
     process.env["GOOGLE_PLACES_API_KEY"] ||
@@ -338,7 +527,7 @@ export async function getPlaceDetails(placeName, city = "") {
   const queryText = city ? `${placeName}, ${city}` : placeName;
 
   // 1. Try Google Places API (New Text Search)
-  if (googleApiKey) {
+  if (googleApiKey && !googlePlacesNewUnavailable) {
     try {
       const response = await axios.post(
         "https://places.googleapis.com/v1/places:searchText",
@@ -387,10 +576,16 @@ export async function getPlaceDetails(placeName, city = "") {
         return result;
       }
     } catch (apiError) {
+      if (isAuthorizationFailure(apiError)) {
+        googlePlacesNewUnavailable = true;
+        console.warn("Google Places Text Search is unauthorized; using fallback lookups.");
+      }
       // Continue to legacy search or geocode fallback
     }
 
     // 2. Try Google Places Legacy Text Search
+  }
+  if (googleApiKey && !googlePlacesLegacyUnavailable) {
     try {
       const legacyRes = await axios.get(
         "https://maps.googleapis.com/maps/api/place/textsearch/json",
@@ -402,6 +597,9 @@ export async function getPlaceDetails(placeName, city = "") {
           timeout: 5000,
         }
       );
+      if (isGoogleAuthorizationResponse(legacyRes.data)) {
+        googlePlacesLegacyUnavailable = true;
+      }
 
       const candidate = (legacyRes.data?.results || []).find(
         (c) =>
@@ -433,6 +631,10 @@ export async function getPlaceDetails(placeName, city = "") {
         return result;
       }
     } catch (legacyErr) {
+      if (isAuthorizationFailure(legacyErr)) {
+        googlePlacesLegacyUnavailable = true;
+        console.warn("Google Places legacy search is unauthorized; using Geoapify fallback.");
+      }
       // Continue to geocode fallback
     }
   }
@@ -447,7 +649,11 @@ export async function getPlaceDetails(placeName, city = "") {
         lat: geo.lat,
         lon: geo.lng ?? geo.lon,
         openingHours: "check locally",
-        address: city,
+        address: geo.formatted || city,
+        category: geo.category || "",
+        resultType: geo.resultType || "",
+        types: geo.category ? [geo.category] : [],
+        geocodeScore: geo.score,
       };
       placesCache.set(cacheKey, result);
       return result;
@@ -473,7 +679,7 @@ export async function getCityCenter(cityName) {
     process.env["GOOGLE_API_KEY"] ||
     process.env["GEMINI_API_KEY"];
 
-  if (googleApiKey) {
+  if (googleApiKey && !googlePlacesLegacyUnavailable) {
     try {
       const response = await axios.get(
         "https://maps.googleapis.com/maps/api/place/textsearch/json",
@@ -485,6 +691,9 @@ export async function getCityCenter(cityName) {
           timeout: 5000,
         }
       );
+      if (isGoogleAuthorizationResponse(response.data)) {
+        googlePlacesLegacyUnavailable = true;
+      }
 
       const candidate = response.data?.results?.[0];
       if (candidate && candidate.geometry?.location) {
@@ -497,12 +706,17 @@ export async function getCityCenter(cityName) {
         placesCache.set(cacheKey, result);
         return result;
       }
-    } catch (_) {}
+    } catch (error) {
+      if (isAuthorizationFailure(error)) {
+        googlePlacesLegacyUnavailable = true;
+        console.warn("Google Places city lookup is unauthorized; using Geoapify fallback.");
+      }
+    }
   }
 
   // Fallback
   try {
-    const geo = await geocodePlace(cityName);
+    const geo = await geocodePlace(cityName, cityName);
     if (geo) {
       const result = {
         name: geo.name || cityName,
@@ -519,7 +733,76 @@ export async function getCityCenter(cityName) {
 }
 
 /**
- * Autocomplete place predictions using Google Places API (India-biased, with session token)
+ * Search starting locations with Geoapify; autocomplete results include coordinates.
+ */
+export async function getGeoapifyStartPointSuggestions(input, destination = "") {
+  const query = input?.trim();
+  if (!query) return [];
+
+  const geoKey = process.env["GEOAPIFY_API_KEY"];
+  if (!geoKey) {
+    const error = new Error("GEOAPIFY_API_KEY is not configured.");
+    error.code = "GEOAPIFY_API_KEY_MISSING";
+    throw error;
+  }
+
+  const destinationText = destination?.trim();
+  const text =
+    destinationText &&
+    !query.toLowerCase().includes(destinationText.toLowerCase())
+      ? `${query}, ${destinationText}`
+      : query;
+
+  const response = await axios.get(
+    "https://api.geoapify.com/v1/geocode/autocomplete",
+    {
+      params: {
+        text,
+        limit: 5,
+        filter: "countrycode:in",
+        apiKey: geoKey,
+      },
+      timeout: 6000,
+    }
+  );
+
+  const suggestions = [];
+  for (const feature of response.data?.features || []) {
+    const properties = feature.properties || {};
+    const lat = Number(properties.lat);
+    const lon = Number(properties.lon);
+    const primaryText =
+      properties.name ||
+      properties.address_line1 ||
+      properties.city ||
+      properties.formatted;
+    if (!primaryText || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+      continue;
+    }
+
+    const secondaryParts = [
+      properties.city || properties.suburb || properties.county,
+      properties.state,
+      properties.country,
+    ].filter(Boolean);
+
+    suggestions.push({
+      placeId:
+        properties.place_id ||
+        properties.osm_id ||
+        `${lat},${lon}`,
+      primaryText,
+      secondaryText: [...new Set(secondaryParts)].join(", "),
+      fullText: properties.formatted || primaryText,
+      lat,
+      lon,
+    });
+  }
+  return suggestions;
+}
+
+/**
+ * Autocomplete place predictions using Google Places API (India-biased, with session token).
  */
 export async function getAutocompleteSuggestions(input, sessionToken = null, destination = "") {
   if (!input || typeof input !== "string" || input.trim().length === 0) {

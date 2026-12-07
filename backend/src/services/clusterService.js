@@ -21,9 +21,51 @@ export function isSouthMumbaiCoords(lat, lon) {
   return lat <= 18.965 && lon >= 72.80 && lon <= 72.86;
 }
 
+export function getPlanningCategory(place) {
+  const text = [
+    place.category || "",
+    place.name || "",
+    ...(Array.isArray(place.types) ? place.types : []),
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  if (/\b(beach|coast|coastal|shore)\b/.test(text)) return "coastal";
+  if (/\b(fort|citadel|castle)\b/.test(text)) return "fort";
+  if (/\b(museum|gallery|culture|planetarium|science centre)\b/.test(text)) return "culture";
+  if (/\b(temple|church|mosque|dargah|religious|spiritual)\b/.test(text)) return "faith";
+  if (/\b(market|bazaar|shopping)\b/.test(text)) return "market";
+  if (/\b(food|dining|restaurant|catering)\b/.test(text)) return "food";
+  if (/\b(park|garden|nature|viewpoint|waterfall|sanctuary|forest|farm|plantation)\b/.test(text)) return "nature";
+  if (/\b(heritage|historical|landmark|monument|architecture)\b/.test(text)) return "heritage";
+  return "other";
+}
+
+function categoryPenalty(category, existingCount) {
+  if (category === "coastal" && existingCount >= 2) {
+    return 4 + Math.min(existingCount - 2, 2) * 2;
+  }
+  if (category === "food" && existingCount >= 1) {
+    return 4 + Math.min(existingCount - 1, 2) * 2;
+  }
+  if (category !== "other" && existingCount >= 3) {
+    return 2 + Math.min(existingCount - 3, 2);
+  }
+  return 0;
+}
+
+export function categoryBalancePenalty(place, cluster) {
+  const category = getPlanningCategory(place);
+  const existingCount = cluster.filter(
+    (candidate) => getPlanningCategory(candidate) === category
+  ).length;
+  return categoryPenalty(category, existingCount);
+}
+
 /**
- * Clusters an array of verified places into `clusterCount` distinct day clusters
- * based on geographic proximity (~5 km distance threshold).
+ * Clusters verified places into geographically close day groups. When a start
+ * point is supplied, the first group is anchored there and later groups follow
+ * in nearby-area order.
  *
  * Rules:
  * - Each day = one cluster.
@@ -33,9 +75,15 @@ export function isSouthMumbaiCoords(lat, lon) {
  * @param {Array<Object>} places - Unique verified place objects with lat and lon
  * @param {number} clusterCount - Number of days / clusters
  * @param {string} destination - Destination city name
+ * @param {Object|null} startPoint - Optional { lat, lon } origin for day ordering
  * @returns {Array<Array<Object>>} Array of clusters, length = clusterCount
  */
-export function clusterPlacesByProximity(places, clusterCount = 2, destination = "") {
+export function clusterPlacesByProximity(
+  places,
+  clusterCount = 2,
+  destination = "",
+  startPoint = null
+) {
   if (!places || places.length === 0) {
     return Array.from({ length: clusterCount }, () => []);
   }
@@ -62,11 +110,22 @@ export function clusterPlacesByProximity(places, clusterCount = 2, destination =
   // Use k-means++ style seeding to pick geographically separated seeds (~5km+ apart)
   const allPool = museumPlace ? [museumPlace, ...regularPlaces] : [...regularPlaces];
   const centroids = [];
+  const hasStartPoint =
+    Number.isFinite(Number(startPoint?.lat)) &&
+    Number.isFinite(Number(startPoint?.lon));
 
-  // If Mumbai and museum exists, seed South Mumbai centroid first (around 18.927, 72.833)
-  if (isMumbai && museumPlace) {
+  if (hasStartPoint) {
+    centroids.push({
+      lat: Number(startPoint.lat),
+      lon: Number(startPoint.lon),
+      isStartPoint: true,
+    });
+  }
+
+  // Keep the museum in a distinct South Mumbai day when there is room for it.
+  if (isMumbai && museumPlace && centroids.length < k) {
     centroids.push({ lat: Number(museumPlace.lat), lon: Number(museumPlace.lon), isSouthMumbai: true });
-  } else {
+  } else if (centroids.length === 0) {
     centroids.push({ lat: Number(allPool[0].lat), lon: Number(allPool[0].lon) });
   }
 
@@ -123,10 +182,13 @@ export function clusterPlacesByProximity(places, clusterCount = 2, destination =
 
   for (let iter = 0; iter < 10; iter++) {
     clusters = Array.from({ length: k }, () => []);
+    const categoryCounts = Array.from({ length: k }, () => new Map());
 
     // Museum is anchored to South Mumbai
     if (museumPlace) {
       clusters[southMumbaiClusterIdx].push(museumPlace);
+      const category = getPlanningCategory(museumPlace);
+      categoryCounts[southMumbaiClusterIdx].set(category, 1);
     }
 
     // Assign each regular place to nearest cluster centroid
@@ -136,16 +198,28 @@ export function clusterPlacesByProximity(places, clusterCount = 2, destination =
 
       let bestIdx = 0;
       let minDistance = Infinity;
+      const category = getPlanningCategory(p);
 
       for (let i = 0; i < centroids.length; i++) {
-        const dist = haversineDistanceKm(pLat, pLon, centroids[i].lat, centroids[i].lon);
-        if (dist < minDistance) {
-          minDistance = dist;
+        const distance = haversineDistanceKm(
+          pLat,
+          pLon,
+          centroids[i].lat,
+          centroids[i].lon
+        );
+        const existingCount = categoryCounts[i].get(category) || 0;
+        const score = distance + categoryPenalty(category, existingCount);
+        if (score < minDistance) {
+          minDistance = score;
           bestIdx = i;
         }
       }
 
       clusters[bestIdx].push(p);
+      categoryCounts[bestIdx].set(
+        category,
+        (categoryCounts[bestIdx].get(category) || 0) + 1
+      );
     }
 
     // Recompute centroids
@@ -215,6 +289,54 @@ export function clusterPlacesByProximity(places, clusterCount = 2, destination =
   // Ensure result has exact length `clusterCount`
   while (clusters.length < clusterCount) {
     clusters.push([]);
+  }
+
+  if (hasStartPoint && clusters.length > 1) {
+    const remaining = [...clusters];
+    const ordered = [];
+    let reference = {
+      lat: Number(startPoint.lat),
+      lon: Number(startPoint.lon),
+    };
+
+    while (remaining.length > 0) {
+      let nearestIndex = 0;
+      let nearestDistance = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const cluster = remaining[i];
+        if (cluster.length === 0) continue;
+
+        const center = {
+          lat: cluster.reduce((sum, place) => sum + Number(place.lat), 0) /
+            cluster.length,
+          lon: cluster.reduce((sum, place) => sum + Number(place.lon), 0) /
+            cluster.length,
+        };
+        const distance = haversineDistanceKm(
+          reference.lat,
+          reference.lon,
+          center.lat,
+          center.lon
+        );
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestIndex = i;
+        }
+      }
+
+      const [next] = remaining.splice(nearestIndex, 1);
+      ordered.push(next);
+      if (next.length > 0) {
+        reference = {
+          lat: next.reduce((sum, place) => sum + Number(place.lat), 0) /
+            next.length,
+          lon: next.reduce((sum, place) => sum + Number(place.lon), 0) /
+            next.length,
+        };
+      }
+    }
+
+    return ordered;
   }
 
   return clusters;

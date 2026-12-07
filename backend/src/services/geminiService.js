@@ -12,44 +12,44 @@ export async function generateItineraryPlan(destination, days = 2, interests = [
   }
 
   const genAI = new GoogleGenerativeAI(apiKey);
-
-  // Use fast, modern Gemini flash model
-  let model;
-  try {
-    model = genAI.getGenerativeModel({
-      model: "gemini-3.5-flash-lite",
+  const modelOptions = [
+    {
+      model: "gemini-3.1-flash-lite",
+      timeout: 30000,
       generationConfig: {
         responseMimeType: "application/json",
         temperature: 0.2,
-        maxOutputTokens: 8192,
+        maxOutputTokens: 4096,
       },
-    });
-  } catch (mErr) {
-    model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+    },
+    {
+      model: "gemini-2.5-flash",
+      timeout: 30000,
       generationConfig: {
         responseMimeType: "application/json",
         temperature: 0.2,
+        maxOutputTokens: 4096,
       },
-    });
-  }
-
-  const mumbaiCuratedContext = "";
+    },
+    {
+      model: "gemini-3.5-flash",
+      timeout: 20000,
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.2,
+        maxOutputTokens: 4096,
+      },
+    },
+  ];
 
   const prompt = `You are an expert geographical travel planner.
 Create a ${days}-day travel itinerary for ${destination}.
 
 Traveller interests: ${interests.length > 0 ? interests.join(", ") : "general sightseeing"}.
-${mumbaiCuratedContext}
-TRIP-WIDE PLACE UNIQUENESS & INTEGRITY (MANDATORY):
-1. EACH ATTRACTION OR PLACE MAY APPEAR AT MOST ONCE ACROSS THE ENTIRE ${days}-DAY TRIP.
-2. Absolutely NO attraction may repeat across multiple days. Every single place must be unique.
-3. Return real, verifiable, distinct place names found on Google Maps.
-4. Cluster places strictly by proximity so each day covers ONE distinct geographic neighbourhood or area (within ~5 km radius).
-5. NO area or neighbourhood may repeat on another day.
-6. Include EXACTLY 7 real, well-known tourist attractions per day (extras are used as backups if some fail verification). Every day MUST have 7.
-7. Do NOT include generic activities like "Food Tour", "Shopping Walk", "Sunset Cruise".
-8. Do NOT fabricate arrival/leave times, travel distances, durations, or opening hours. External APIs will fetch them.
+Return six distinct, real attractions per day as candidate suggestions. Each attraction may appear only once across the trip.
+Prefer established places that match the traveller's interests and a balanced mix of attraction types. Avoid days dominated by one type, especially beaches.
+The backend verifies place coordinates and assigns the final geographic day groups, so do not spend effort designing exact routes or day clusters.
+Do NOT include generic activities or fabricate distances, travel times, or opening hours. External APIs provide those details.
 
 FOR EACH ATTRACTION, provide ONLY:
 - "name": Official Google Maps name with city (e.g. "Mattancherry Palace, Kochi")
@@ -75,9 +75,12 @@ Return STRICT JSON matching this schema:
 }`;
 
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (const [index, options] of modelOptions.entries()) {
+    const { timeout, ...modelParams } = options;
+    const model = genAI.getGenerativeModel(modelParams, { timeout });
+    const attemptStartedAt = Date.now();
     try {
-      const result = await model.generateContent(prompt);
+      const result = await model.generateContent(prompt, { timeout });
       const parsed = JSON.parse(result.response.text());
       if (parsed && Array.isArray(parsed.itinerary) && parsed.itinerary.length > 0) {
         return parsed.itinerary;
@@ -85,6 +88,13 @@ Return STRICT JSON matching this schema:
       lastErr = new Error("Invalid itinerary JSON returned from Gemini.");
     } catch (e) {
       lastErr = e;
+      console.warn(
+        `[GEMINI] ${options.model} attempt failed (${e.status || e.code || e.name || "unknown"}).`
+      );
+    } finally {
+      console.info(
+        `[TIMING] gemini_initial_attempt_${index + 1}_ms=${Date.now() - attemptStartedAt}`
+      );
     }
   }
   throw lastErr;
@@ -98,17 +108,18 @@ export async function generateMoreAttractions(destination, count, excludeNames =
   const apiKey = process.env["GEMINI_API_KEY"];
   if (!apiKey) return [];
   const genAI = new GoogleGenerativeAI(apiKey);
+  const requestOptions = { timeout: 45000 };
   let model;
   try {
     model = genAI.getGenerativeModel({
-      model: "gemini-3.5-flash-lite",
+      model: "gemini-3.5-flash",
       generationConfig: { responseMimeType: "application/json", temperature: 0.4, maxOutputTokens: 4096 },
-    });
+    }, requestOptions);
   } catch (_) {
     model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+      model: "gemini-2.5-flash",
       generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
-    });
+    }, requestOptions);
   }
 
   const prompt = `List ${count} additional real, well-known tourist attractions in or near ${destination} that exist on Google Maps.
@@ -118,7 +129,7 @@ Only real, currently open places. No generic activities. Do not invent places, t
 Return STRICT JSON: {"attractions":[{"name":"Attraction Name, City","description":"One-line reason to visit.","bestTime":"Morning"}]}`;
 
   try {
-    const result = await model.generateContent(prompt);
+    const result = await model.generateContent(prompt, requestOptions);
     const parsed = JSON.parse(result.response.text());
     return Array.isArray(parsed?.attractions) ? parsed.attractions : [];
   } catch (e) {

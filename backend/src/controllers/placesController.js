@@ -1,4 +1,5 @@
 import {
+  getGeoapifyStartPointSuggestions,
   getAutocompleteSuggestions,
   getPlaceDetailsById,
   reverseGeocode,
@@ -26,6 +27,30 @@ export const autocomplete = async (req, res) => {
   } catch (error) {
     console.error("Autocomplete error:", error.message);
     return res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const startPointAutocomplete = async (req, res) => {
+  const { input, destination } = req.body || {};
+  if (typeof input !== "string" || !input.trim()) {
+    return res.json({ success: true, predictions: [] });
+  }
+
+  try {
+    const predictions = await getGeoapifyStartPointSuggestions(
+      input,
+      typeof destination === "string" ? destination : ""
+    );
+    return res.json({ success: true, predictions });
+  } catch (error) {
+    console.error("Geoapify start-point autocomplete error:", error.message);
+    const missingKey = error.code === "GEOAPIFY_API_KEY_MISSING";
+    return res.status(missingKey ? 503 : 502).json({
+      success: false,
+      error: missingKey
+        ? "Starting-point search is not configured."
+        : "Starting-point search is temporarily unavailable.",
+    });
   }
 };
 
