@@ -14,21 +14,25 @@ import 'dart:math' as math;
 ///    meter cards. Our cab estimate represents official metered black-and-yellow (Kaali-Peeli)
 ///    rates, with the upper bound reflecting peak-traffic or AC Cool Cab tariffs.
 class MumbaiFareRates {
-  // ── Auto-Rickshaw (3-Wheeler) RTO Tariff ─────────────────────────
+  // Auto-Rickshaw (3-Wheeler) RTO Tariff
   static const double autoBaseFare = 23.0; // Minimum fare for first 1.5 km
   static const double autoBaseDistanceKm = 1.5;
   static const double autoPerKmRate = 15.33; // Per km beyond 1.5 km
-  static const double autoWaitingPerMin = 1.50; // Approx ₹1.50/min stoppage (FLAG: approximate traffic delay)
-  static const double autoNightSurchargeMultiplier = 1.25; // 25% between 12 AM and 5 AM
+  static const double autoWaitingPerMin =
+      1.50; // Approx ₹1.50/min stoppage (FLAG: approximate traffic delay)
+  static const double autoNightSurchargeMultiplier =
+      1.25; // 25% between 12 AM and 5 AM
 
-  // ── Taxi / Cab (4-Wheeler Kaali-Peeli) RTO Tariff ─────────────────
+  // Taxi / Cab (4-Wheeler Kaali-Peeli) RTO Tariff
   static const double cabBaseFare = 28.0; // Minimum fare for first 1.5 km
   static const double cabBaseDistanceKm = 1.5;
   static const double cabPerKmRate = 18.66; // Per km beyond 1.5 km
-  static const double cabWaitingPerMin = 2.00; // Approx ₹2.00/min stoppage (FLAG: approximate traffic delay)
-  static const double cabNightSurchargeMultiplier = 1.25; // 25% between 12 AM and 5 AM
+  static const double cabWaitingPerMin =
+      2.00; // Approx ₹2.00/min stoppage (FLAG: approximate traffic delay)
+  static const double cabNightSurchargeMultiplier =
+      1.25; // 25% between 12 AM and 5 AM
 
-  // ── AC Cool Cab / App Upper Reference ─────────────────────────────
+  // AC Cool Cab / App Upper Reference
   static const double acCabBaseFare = 33.0;
   static const double acCabPerKmRate = 22.0;
 
@@ -48,11 +52,13 @@ class MumbaiFareRates {
     if (distanceKm <= autoBaseDistanceKm) {
       distCost = autoBaseFare;
     } else {
-      distCost = autoBaseFare + (distanceKm - autoBaseDistanceKm) * autoPerKmRate;
+      distCost =
+          autoBaseFare + (distanceKm - autoBaseDistanceKm) * autoPerKmRate;
     }
 
     // Traffic waiting estimation (approx 15% - 25% of duration in Mumbai traffic)
-    final double freeFlowMins = (distanceKm / 25.0) * 60; // 25 km/h standard speed
+    final double freeFlowMins =
+        (distanceKm / 25.0) * 60; // 25 km/h standard speed
     final double excessMins = math.max(0.0, durationMinutes - freeFlowMins);
     final double waitingCostLow = (excessMins * 0.4) * autoWaitingPerMin;
     final double waitingCostHigh = (excessMins * 0.85) * autoWaitingPerMin;
@@ -99,7 +105,8 @@ class MumbaiFareRates {
     if (distanceKm <= cabBaseDistanceKm) {
       upperDistCost = acCabBaseFare;
     } else {
-      upperDistCost = acCabBaseFare + (distanceKm - cabBaseDistanceKm) * acCabPerKmRate;
+      upperDistCost =
+          acCabBaseFare + (distanceKm - cabBaseDistanceKm) * acCabPerKmRate;
     }
 
     final double freeFlowMins = (distanceKm / 22.0) * 60; // 22 km/h
@@ -131,7 +138,11 @@ class MumbaiFareRates {
     int durationMinutes, {
     bool isNight = false,
   }) {
-    final auto = calculateAutoFare(distanceKm, durationMinutes, isNight: isNight);
+    final auto = calculateAutoFare(
+      distanceKm,
+      durationMinutes,
+      isNight: isNight,
+    );
     final cab = calculateCabFare(distanceKm, durationMinutes, isNight: isNight);
 
     return FareRange(
@@ -177,11 +188,7 @@ class FareRange {
   final int max;
   final String label;
 
-  const FareRange({
-    required this.min,
-    required this.max,
-    required this.label,
-  });
+  const FareRange({required this.min, required this.max, required this.label});
 
   int get average => ((min + max) / 2).round();
 }

@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 /// - Card & surface background: Pure white #FFFFFF
 /// - Border color: Soft blue-grey #E2E8F0
 class AppTheme {
-  // ── Coastal Blue Travel Palette ──────────────────────────────
+  // Coastal Blue Travel Palette
   static const Color coastalNavy = Color(0xFF0F1E36);
   static const Color coastalNavyDark = Color(0xFF0A1526);
   static const Color coastalBlue = Color(0xFF0284C7);
@@ -28,7 +28,7 @@ class AppTheme {
   static const Color textCoastalSecondary = Color(0xFF475569);
   static const Color textCoastalMuted = Color(0xFF94A3B8);
 
-  // ── Backward-Compatibility Palette Aliases ───────────────────
+  // Backward-Compatibility Palette Aliases
   // Maps previous purple/violet references directly to coastal blue
   static const Color primaryViolet = coastalBlue;
   static const Color primaryVioletDark = coastalNavyDark;
@@ -63,7 +63,7 @@ class AppTheme {
   static const Color textSlateSecondary = textCoastalSecondary;
   static const Color textSlateMuted = textCoastalMuted;
 
-  // ── Transport Mode Colors ─────────────────────────────────────
+  // Transport Mode Colors
   static const Color modeWalk = Color(0xFF16A34A);
   static const Color modeWalkLight = Color(0xFFDCFCE7);
   static const Color modeWalkBorder = Color(0xFF86EFAC);
@@ -76,7 +76,7 @@ class AppTheme {
   static const Color modeCabLight = Color(0xFFFFEDD5);
   static const Color modeCabBorder = Color(0xFFFDBA74);
 
-  // ── Coordinated Day Color Palette ─────────────────────────────
+  // Coordinated Day Color Palette
   static const List<Color> dayColors = [
     Color(0xFF0284C7), // Coastal Cerulean (Day 1)
     Color(0xFF0F766E), // Deep Sea Teal (Day 2)
@@ -148,7 +148,7 @@ class AppTheme {
     return '#F97316';
   }
 
-  // ── Visual Style Helpers ──────────────────────────────────────
+  // Visual Style Helpers
   static const LinearGradient primaryGradient = LinearGradient(
     colors: [coastalBlue, coastalNavy],
     begin: Alignment.topLeft,
@@ -169,7 +169,7 @@ class AppTheme {
     BoxShadow(color: Color(0x060F172A), blurRadius: 6, offset: Offset(0, 2)),
   ];
 
-  // ── Unified Light ThemeData ──────────────────────────────────
+  // Unified Light ThemeData
   static ThemeData get lightTheme {
     const colorScheme = ColorScheme(
       brightness: Brightness.light,
@@ -346,7 +346,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: cardSurface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: borderBlueGrey),
@@ -391,17 +394,21 @@ class AppTheme {
         unselectedItemColor: textCoastalMuted,
         elevation: 8,
         type: BottomNavigationBarType.fixed,
-        selectedLabelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-        unselectedLabelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+        selectedLabelStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        unselectedLabelStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.normal,
+        ),
       ),
 
       // Dialog Theme
       dialogTheme: DialogThemeData(
         backgroundColor: cardSurface,
         elevation: 4,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         titleTextStyle: const TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.w700,

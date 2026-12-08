@@ -19,8 +19,6 @@ export const getRoute = async (start, end) => {
     }
 
     try {
-        console.log(`\nCalculating Route: ${start.name || "Start"} → ${end.name || "End"}`);
-
         const response = await axios.get("https://api.geoapify.com/v1/routing", {
             params: {
                 waypoints: `${start.lat},${start.lng}|${end.lat},${end.lng}`,
@@ -28,7 +26,7 @@ export const getRoute = async (start, end) => {
                 avoid: "ferries",
                 apiKey: API_KEY,
             },
-            timeout: 10000, // 10-second request timeout
+            timeout: 10000,
         });
 
         const feature = response.data?.features?.[0];

@@ -159,8 +159,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Start Point & Autocomplete Handling (Places API New REST) ──
-
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
     if (query.trim().isEmpty) {
@@ -172,7 +170,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       return;
     }
 
-    // Invalidate previous resolved coordinates when user changes text
     hasResolvedStartCoords = false;
 
     _debounceTimer = Timer(const Duration(milliseconds: 300), () async {
@@ -199,7 +196,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
   }
 
   Future<void> _onSelectPrediction(PlacePrediction prediction) async {
-    // Close the keyboard
     searchFocusNode.unfocus();
     setState(() {
       autocompleteSuggestions = [];
@@ -389,8 +385,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       }
     }
   }
-
-  // ── Database Persistence ──────────────────────────────────
 
   Future<void> _loadSavedItinerary() async {
     try {
@@ -1300,8 +1294,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     });
   }
 
-  // ── Itinerary Generation Pipeline ──────────────────────────
-
   Future<void> _generateItinerary() async {
     // Sanity check: Never regenerate with stale coordinates
     if (!hasResolvedStartCoords && currentStart == null) {
@@ -1446,8 +1438,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       ),
     );
   }
-
-  // ── Dynamic Transport Options & Fare Fallbacks ───────────
 
   List<TransportOption> _ensureCompleteOptions(ItineraryLeg leg) {
     List<TransportOption> opts = List.from(leg.options);
@@ -1907,10 +1897,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               )
             : CustomScrollView(
                 slivers: [
-                  // ── Editorial Scenic Destination Hero Header ────────
+                  // Destination hero.
                   _buildSliverHeroHeader(hasItinerary),
 
-                  // ── Main Itinerary Content ──────────────────────────
                   SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1996,7 +1985,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Scenic Destination Hero Header with Immersive Photography ──
   Widget _buildSliverHeroHeader(bool hasItinerary) {
     final String heroImage =
         (widget.trip.coverImage != null && widget.trip.coverImage!.isNotEmpty)
@@ -2088,7 +2076,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         background: Stack(
           fit: StackFit.expand,
           children: [
-            // Destination Cover Photo
             Image.network(
               heroImage,
               fit: BoxFit.cover,
@@ -2115,7 +2102,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               },
             ),
 
-            // Subtle dark navy gradient scrim for clean editorial legibility
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -2131,7 +2117,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
             ),
 
-            // Hero Destination Typography & Pills
             Positioned(
               left: 20,
               right: 20,
@@ -2216,7 +2201,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Day Summary Card at the Top (Interactive Totals) ──────────
   Widget _buildDaySummaryCard(List daysList, int selectedDay) {
     final summary = _computeDaySummary(daysList, selectedDay);
     final String title = selectedDay == 0
@@ -2388,7 +2372,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Start Point & Autocomplete Card ───────────────────────────
   Widget _buildStartPointCard() {
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 14, 20, 8),
@@ -2462,7 +2445,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           ),
           const SizedBox(height: 10),
 
-          // Search textfield with integrated GPS icon button inside suffix
           TextField(
             controller: searchController,
             focusNode: searchFocusNode,
@@ -2548,7 +2530,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             ),
           ),
 
-          // Autocomplete suggestions list
           if (autocompleteSuggestions.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
@@ -2661,7 +2642,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Expandable Preferences Section with Themed Interest Chips ──
   Widget _buildPreferencesSection(bool hasItinerary) {
     if (!isPreferencesExpanded && hasItinerary) {
       return const SizedBox.shrink();
@@ -2714,7 +2694,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           ),
           const SizedBox(height: 14),
 
-          // Beautifully styled interest chips with icons
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -2766,7 +2745,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           ),
           const SizedBox(height: 18),
 
-          // Generate Itinerary Button (Zero overflow guaranteed via Flexible)
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -2823,7 +2801,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Day Tabs Bar ───────────────────────────────────────────
   Widget _buildDayTabsBar(List daysList) {
     return Container(
       margin: const EdgeInsets.only(top: 4, bottom: 4),
@@ -2913,7 +2890,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Days Content & Leg Logic ───────────────────────────────
   Widget _buildDaysContent(List daysList) {
     final filteredDays = !isEditingItinerary && selectedDayTab == 0
         ? daysList
@@ -2940,7 +2916,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         final rawLegs = (day["legs"] as List?) ?? [];
         final color = _getDayColor(dayNum);
 
-        // Compute global leg offset across all days
         int legOffset = 0;
         for (int d = 0; d < daysList.length; d++) {
           final current = daysList[d];
@@ -2952,10 +2927,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           legOffset += prevLegs.length;
         }
 
-        // Dynamic day summary driven by current option choices
         final daySummary = _computeDaySummary(daysList, dayNum);
 
-        // Start point
         final dayStartPoint = day["startPoint"] != null
             ? Map<String, dynamic>.from(day["startPoint"])
             : null;
@@ -2979,7 +2952,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Day Header Banner with Area & Dynamic Totals ──────
               Container(
                 padding: const EdgeInsets.fromLTRB(18, 16, 12, 16),
                 decoration: BoxDecoration(
@@ -3061,7 +3033,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                         ],
                       ),
                     ],
-                    // Real-time dynamic totals for this day (Zero overflow via horizontal scroll)
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -3104,7 +3075,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 ),
               ),
 
-              // ── Start Point Departure Row ──────────────────
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
                 child: Row(
@@ -3151,7 +3121,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 ),
               ),
 
-              // ── Attractions Timeline & Legs ────────────────
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 16, 16),
                 child: Column(
@@ -3650,7 +3619,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Mode Color Helper ──
   Color _getModeColor(String mode) {
     switch (mode.toLowerCase()) {
       case 'walk':
@@ -3670,7 +3638,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     }
   }
 
-  // ── Leg Row with Transport Chips & Step Details ──
   Widget _buildLegRow(ItineraryLeg leg, int legIndex, Color dayColor) {
     final options = _ensureCompleteOptions(leg);
     final defaultIdx = _determineDefaultOptionIndex(
@@ -3689,7 +3656,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Timeline vertical connector line
         SizedBox(
           width: 34,
           child: Center(
@@ -3717,7 +3683,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Horizontal scrolling selectable chips for all transport modes
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -3795,7 +3760,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                   ),
                 ),
 
-                // Transit details badge: bus number / metro, boarding stop, alighting stop, departure time
                 if (activeOption.boardingStop != null ||
                     activeOption.departureTime != null) ...[
                   const SizedBox(height: 6),
@@ -3832,7 +3796,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                   ),
                 ],
 
-                // Step-by-step transit details toggle & view
                 const SizedBox(height: 8),
                 InkWell(
                   onTap: () {
@@ -3892,7 +3855,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // Helper to build step-by-step directions
   List<Widget> _buildStepByStepWidgets(TransportOption opt, ItineraryLeg leg) {
     if (opt.steps.isNotEmpty) {
       return opt.steps.map((st) {
@@ -4012,7 +3974,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Shimmer Skeleton Loader ─────────────────────────────────
   Widget _buildSkeletonTimeline() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -4097,7 +4058,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Bottom Floating Route Map Bar (Zero overflow guaranteed via Flexible) ──
   Widget _buildBottomNavigationBar() {
     if (isEditingItinerary) {
       return Container(
@@ -4211,7 +4171,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
-  // ── Inspiring Empty State ──────────────────────────────────
   Widget _buildEmptyState() {
     return Container(
       margin: const EdgeInsets.all(20),

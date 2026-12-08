@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-// ── Back Arrow ──────────────────────────────────────────────────────────────
+// Back Arrow
 
 class AuthBackArrow extends StatelessWidget {
   const AuthBackArrow({super.key});
@@ -29,7 +29,7 @@ class AuthBackArrow extends StatelessWidget {
   }
 }
 
-// ── Auth Header ─────────────────────────────────────────────────────────────
+// Auth Header
 
 class AuthHeader extends StatelessWidget {
   final IconData icon;
@@ -81,7 +81,7 @@ class AuthHeader extends StatelessWidget {
   }
 }
 
-// ── Auth Field ──────────────────────────────────────────────────────────────
+// Auth Field
 
 class AuthField extends StatelessWidget {
   final TextEditingController controller;
@@ -143,27 +143,26 @@ class AuthField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide:
-              const BorderSide(color: AppTheme.coastalBlue, width: 1.8),
+          borderSide: const BorderSide(color: AppTheme.coastalBlue, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide:
-              const BorderSide(color: Color(0xFFEF4444), width: 1.5),
+          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide:
-              const BorderSide(color: Color(0xFFEF4444), width: 1.8),
+          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.8),
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 16,
+        ),
       ),
     );
   }
 }
 
-// ── Primary Button ──────────────────────────────────────────────────────────
+// Primary Button
 
 class AuthPrimaryButton extends StatelessWidget {
   final String label;
@@ -188,8 +187,7 @@ class AuthPrimaryButton extends StatelessWidget {
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: AppTheme.coastalBlue,
-          disabledBackgroundColor:
-              AppTheme.coastalBlue.withValues(alpha: 0.6),
+          disabledBackgroundColor: AppTheme.coastalBlue.withValues(alpha: 0.6),
           foregroundColor: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
@@ -224,15 +222,12 @@ class AuthPrimaryButton extends StatelessWidget {
   }
 }
 
-// ── Or Divider ──────────────────────────────────────────────────────────────
+// Or Divider
 
 class AuthOrDivider extends StatelessWidget {
   final String label;
 
-  const AuthOrDivider({
-    super.key,
-    this.label = 'or continue as guest',
-  });
+  const AuthOrDivider({super.key, this.label = 'or continue as guest'});
 
   @override
   Widget build(BuildContext context) {
@@ -259,4 +254,3 @@ class AuthOrDivider extends StatelessWidget {
     );
   }
 }
-

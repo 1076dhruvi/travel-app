@@ -25,7 +25,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
   String selectedCategory = "Food";
   List<Map<String, dynamic>> expenses = [];
 
-  final List<String> categories = ["Food", "Transport", "Stay", "Shopping", "Other"];
+  final List<String> categories = [
+    "Food",
+    "Transport",
+    "Stay",
+    "Shopping",
+    "Other",
+  ];
 
   @override
   void initState() {
@@ -44,7 +50,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
         totalBudget = (trip['budget'] ?? 0).toDouble();
         tripDays = trip['days'] ?? 1;
 
-        budgetController.text = totalBudget == 0 ? "" : totalBudget.toStringAsFixed(0);
+        budgetController.text = totalBudget == 0
+            ? ""
+            : totalBudget.toStringAsFixed(0);
         daysController.text = tripDays.toString();
       }
 
@@ -56,7 +64,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
   double get remaining => totalBudget - spent;
 
-  // ---------------- SAVE BUDGET (LOGIC PRESERVED) ----------------
   void saveBudget() async {
     double budget = double.tryParse(budgetController.text) ?? 0;
     int days = int.tryParse(daysController.text) ?? 1;
@@ -73,7 +80,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
     );
   }
 
-  // ---------------- ADD EXPENSE (LOGIC PRESERVED) ----------------
   void addExpense() async {
     double amount = double.tryParse(expenseController.text) ?? 0;
     String title = titleController.text.trim();
@@ -111,8 +117,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
         backgroundColor: message.contains("exceeded")
             ? Colors.redAccent
             : (message.contains("80%") || message.contains("High"))
-                ? Colors.amber.shade800
-                : AppTheme.coastalBlue,
+            ? Colors.amber.shade800
+            : AppTheme.coastalBlue,
       ),
     );
   }
@@ -172,7 +178,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ── Budget Overview Hero Card ───────────────────────────
+            // Budget Overview Hero Card
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -181,8 +187,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   colors: overBudget
                       ? [const Color(0xFFDC2626), const Color(0xFF991B1B)]
                       : warning
-                          ? [const Color(0xFFD97706), const Color(0xFFB45309)]
-                          : [AppTheme.coastalBlue, AppTheme.coastalBlueDark],
+                      ? [const Color(0xFFD97706), const Color(0xFFB45309)]
+                      : [AppTheme.coastalBlue, AppTheme.coastalBlueDark],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -209,7 +215,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(8),
@@ -241,10 +250,14 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: LinearProgressIndicator(
-                      value: totalBudget == 0 ? 0.0 : (spent / totalBudget).clamp(0.0, 1.0),
+                      value: totalBudget == 0
+                          ? 0.0
+                          : (spent / totalBudget).clamp(0.0, 1.0),
                       minHeight: 8,
                       backgroundColor: Colors.white.withValues(alpha: 0.25),
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        Colors.white,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -274,7 +287,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
             const SizedBox(height: 16),
 
-            // ── Budget Settings Card ────────────────────────────────
+            // Budget Settings Card
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -282,7 +295,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: AppTheme.borderBlueGrey),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x060F172A), blurRadius: 8, offset: Offset(0, 2)),
+                  BoxShadow(
+                    color: Color(0x060F172A),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
                 ],
               ),
               child: Column(
@@ -324,10 +341,15 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         backgroundColor: AppTheme.coastalBlue,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       onPressed: saveBudget,
-                      child: const Text("Save Budget Settings", style: TextStyle(fontWeight: FontWeight.bold)),
+                      child: const Text(
+                        "Save Budget Settings",
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                 ],
@@ -336,7 +358,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
             const SizedBox(height: 16),
 
-            // ── Add Expense Card ────────────────────────────────────
+            // Add Expense Card
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -344,7 +366,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: AppTheme.borderBlueGrey),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x060F172A), blurRadius: 8, offset: Offset(0, 2)),
+                  BoxShadow(
+                    color: Color(0x060F172A),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
                 ],
               ),
               child: Column(
@@ -387,10 +413,12 @@ class _BudgetScreenState extends State<BudgetScreen> {
                       prefixIcon: Icon(Icons.category_rounded, size: 18),
                     ),
                     items: categories
-                        .map((c) => DropdownMenuItem(
-                              value: c,
-                              child: Text(c, overflow: TextOverflow.ellipsis),
-                            ))
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c,
+                            child: Text(c, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
                         .toList(),
                     onChanged: (v) {
                       if (v != null) {
@@ -406,11 +434,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         backgroundColor: AppTheme.coastalBlue,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       onPressed: addExpense,
                       icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text("Add Expense", style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: const Text(
+                        "Add Expense",
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                 ],
@@ -419,7 +452,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
             const SizedBox(height: 20),
 
-            // ── Expense History List ────────────────────────────────
+            // Expense History List
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -434,7 +467,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 ),
                 Text(
                   "${expenses.length} Records",
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSlateSecondary),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSlateSecondary,
+                  ),
                 ),
               ],
             ),
@@ -451,7 +487,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 child: const Center(
                   child: Text(
                     "No expenses recorded yet. Log your first expense above.",
-                    style: TextStyle(color: AppTheme.textSlateSecondary, fontSize: 13),
+                    style: TextStyle(
+                      color: AppTheme.textSlateSecondary,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               )
@@ -505,7 +544,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                       ),
                       subtitle: Text(
                         cat,
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textSlateSecondary),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSlateSecondary,
+                        ),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -520,7 +562,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
                           ),
                           IconButton(
                             visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.redAccent,
+                              size: 20,
+                            ),
                             onPressed: () => deleteExpense(e['id']),
                           ),
                         ],

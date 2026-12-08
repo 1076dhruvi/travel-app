@@ -38,14 +38,15 @@ class TripDashboard extends StatelessWidget {
       daysLeft = 0;
     }
 
-    final String cover = trip.coverImage ??
+    final String cover =
+        trip.coverImage ??
         "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1000&q=80";
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceBlueGrey,
       body: CustomScrollView(
         slivers: [
-          // ── Scenic Destination Hero Header ─────────────────────
+          // Scenic Destination Hero Header
           SliverAppBar(
             expandedHeight: 240,
             pinned: true,
@@ -59,7 +60,11 @@ class TripDashboard extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 child: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
+                  icon: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ),
@@ -73,7 +78,11 @@ class TripDashboard extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: IconButton(
-                    icon: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                    icon: const Icon(
+                      Icons.edit_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
                     tooltip: "Edit Trip",
                     onPressed: () {
                       Navigator.push(
@@ -98,7 +107,11 @@ class TripDashboard extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   child: IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: Colors.redAccent,
+                      size: 20,
+                    ),
                     tooltip: "Delete Trip",
                     onPressed: () => _confirmDelete(context),
                   ),
@@ -115,7 +128,11 @@ class TripDashboard extends StatelessWidget {
                     errorBuilder: (ctx, err, stack) => Container(
                       color: AppTheme.coastalBlue,
                       child: const Center(
-                        child: Icon(Icons.landscape_rounded, size: 60, color: Colors.white70),
+                        child: Icon(
+                          Icons.landscape_rounded,
+                          size: 60,
+                          color: Colors.white70,
+                        ),
                       ),
                     ),
                   ),
@@ -154,7 +171,11 @@ class TripDashboard extends StatelessWidget {
                         const SizedBox(height: 6),
                         Row(
                           children: [
-                            const Icon(Icons.place_rounded, size: 14, color: AppTheme.coastalSand),
+                            const Icon(
+                              Icons.place_rounded,
+                              size: 14,
+                              color: AppTheme.coastalSand,
+                            ),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
@@ -178,14 +199,14 @@ class TripDashboard extends StatelessWidget {
             ),
           ),
 
-          // ── Trip Dashboard Body ─────────────────────────────────
+          // Trip Dashboard Body
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── Countdown & Date Banner ─────────────────────
+                  // Countdown & Date Banner
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -211,7 +232,9 @@ class TripDashboard extends StatelessWidget {
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            isPast ? Icons.history_rounded : Icons.flight_takeoff_rounded,
+                            isPast
+                                ? Icons.history_rounded
+                                : Icons.flight_takeoff_rounded,
                             color: isPast ? Colors.grey : AppTheme.coastalBlue,
                             size: 24,
                           ),
@@ -224,7 +247,9 @@ class TripDashboard extends StatelessWidget {
                               Text(
                                 isPast
                                     ? "Trip Completed"
-                                    : (daysLeft == 0 ? "Departs Today!" : "$daysLeft Days to Departure"),
+                                    : (daysLeft == 0
+                                          ? "Departs Today!"
+                                          : "$daysLeft Days to Departure"),
                                 style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
@@ -259,7 +284,7 @@ class TripDashboard extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // ── 1. Featured Itinerary Planner ───────────────
+                  // 1. Featured Itinerary Planner
                   GestureDetector(
                     onTap: () {
                       Navigator.push(
@@ -336,7 +361,7 @@ class TripDashboard extends StatelessWidget {
 
                   const SizedBox(height: 14),
 
-                  // ── 2-Column Grid for Feature Cards ─────────────
+                  // 2-Column Grid for Feature Cards
                   GridView.count(
                     crossAxisCount: 2,
                     shrinkWrap: true,
@@ -407,7 +432,8 @@ class TripDashboard extends StatelessWidget {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => BudgetScreen(tripId: trip.id!),
+                              builder: (context) =>
+                                  BudgetScreen(tripId: trip.id!),
                             ),
                           );
                         },
@@ -443,7 +469,8 @@ class TripDashboard extends StatelessWidget {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => NotesScreen(tripId: trip.id!),
+                              builder: (context) =>
+                                  NotesScreen(tripId: trip.id!),
                             ),
                           );
                         },
@@ -566,7 +593,9 @@ class TripDashboard extends StatelessWidget {
     }
 
     if (mapPlaces.isEmpty) {
-      final coordinates = await GeocodingService().getCoordinates(trip.location);
+      final coordinates = await GeocodingService().getCoordinates(
+        trip.location,
+      );
       if (coordinates != null) {
         mapPlaces.add(
           ItineraryPlace(
@@ -606,7 +635,9 @@ class TripDashboard extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text("Delete Trip"),
-        content: Text("Are you sure you want to delete '${trip.title}'? This action cannot be undone."),
+        content: Text(
+          "Are you sure you want to delete '${trip.title}'? This action cannot be undone.",
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),

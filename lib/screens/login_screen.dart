@@ -71,22 +71,21 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   const SizedBox(height: 12),
 
-                  // ── Back ─────────────────────────────────────
+                  // Back
                   const AuthBackArrow(),
 
                   const SizedBox(height: 20),
 
-                  // ── Header ───────────────────────────────────
+                  // Header
                   const AuthHeader(
                     icon: Icons.flight_rounded,
                     title: 'Welcome Back',
-                    subtitle:
-                        'Sign in to continue planning your adventures',
+                    subtitle: 'Sign in to continue planning your adventures',
                   ),
 
                   const SizedBox(height: 36),
 
-                  // ── Email ────────────────────────────────────
+                  // Email
                   AuthField(
                     controller: _emailController,
                     label: 'Email Address',
@@ -106,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 16),
 
-                  // ── Password ─────────────────────────────────
+                  // Password
                   AuthField(
                     controller: _passwordController,
                     label: 'Password',
@@ -121,8 +120,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: AppTheme.textCoastalMuted,
                         size: 20,
                       ),
-                      onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) {
@@ -135,7 +134,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     },
                   ),
 
-                  // ── Forgot Password ──────────────────────────
+                  // Forgot Password
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
@@ -143,7 +142,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       style: TextButton.styleFrom(
                         foregroundColor: AppTheme.coastalBlue,
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 8),
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
                       ),
                       child: const Text(
                         'Forgot Password?',
@@ -157,7 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 8),
 
-                  // ── Login Button ─────────────────────────────
+                  // Login Button
                   AuthPrimaryButton(
                     label: 'Sign In',
                     icon: Icons.arrow_forward_rounded,
@@ -167,12 +168,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 32),
 
-                  // ── Divider ──────────────────────────────────
+                  // Divider
                   const AuthOrDivider(),
 
                   const SizedBox(height: 28),
 
-                  // ── Sign Up Prompt ───────────────────────────
+                  // Sign Up Prompt
                   Center(
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -189,7 +190,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             Navigator.pushReplacement(
                               context,
                               MaterialPageRoute(
-                                  builder: (_) => const SignUpScreen()),
+                                builder: (_) => const SignUpScreen(),
+                              ),
                             );
                           },
                           child: const Text(
@@ -216,7 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-// ── Forgot Password Bottom Sheet ─────────────────────────────────────────────
+// Forgot Password Bottom Sheet
 
 class _ForgotPasswordSheet extends StatefulWidget {
   const _ForgotPasswordSheet();
@@ -238,9 +240,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
+      margin: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -303,10 +303,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
                 ),
                 child: const Text(
                   'Send Reset Link',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
             ),

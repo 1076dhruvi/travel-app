@@ -19,10 +19,7 @@ class EmergencyPlace {
     required this.category,
     this.phone,
   });
-  factory EmergencyPlace.fromJson(
-      Map<String, dynamic> json,
-      String category,
-      ) {
+  factory EmergencyPlace.fromJson(Map<String, dynamic> json, String category) {
     final datasource = json['datasource'];
 
     String? extractedPhone;
@@ -48,15 +45,11 @@ class EmergencyPlace {
 }
 
 class EmergencyPlacesService {
-  // ============================================================
   // REPLACE THIS WITH YOUR FRIEND'S GEOAPIFY API KEY
-  // ============================================================
 
   static const String _apiKey = '70101d58fc2d4441a91d29558f9157bb';
 
-  // ============================================================
   // GENERIC NEARBY PLACE SEARCH
-  // ============================================================
 
   Future<List<EmergencyPlace>> getNearbyPlaces({
     required double latitude,
@@ -69,24 +62,18 @@ class EmergencyPlacesService {
       throw Exception('Geoapify API key has not been added yet.');
     }
 
-    final uri = Uri.https(
-      'api.geoapify.com',
-      '/v2/places',
-      {
-        'categories': category,
-        'filter': 'circle:$longitude,$latitude,$radius',
-        'bias': 'proximity:$longitude,$latitude',
-        'limit': limit.toString(),
-        'apiKey': _apiKey,
-      },
-    );
+    final uri = Uri.https('api.geoapify.com', '/v2/places', {
+      'categories': category,
+      'filter': 'circle:$longitude,$latitude,$radius',
+      'bias': 'proximity:$longitude,$latitude',
+      'limit': limit.toString(),
+      'apiKey': _apiKey,
+    });
 
     final response = await http.get(uri);
 
     if (response.statusCode != 200) {
-      throw Exception(
-        'Geoapify request failed: ${response.statusCode}',
-      );
+      throw Exception('Geoapify request failed: ${response.statusCode}');
     }
 
     final data = jsonDecode(response.body);
@@ -104,29 +91,20 @@ class EmergencyPlacesService {
     return features
         .whereType<Map<String, dynamic>>()
         .map((feature) {
-      final properties = feature['properties'];
+          final properties = feature['properties'];
 
-      if (properties is! Map<String, dynamic>) {
-        return null;
-      }
+          if (properties is! Map<String, dynamic>) {
+            return null;
+          }
 
-      return EmergencyPlace.fromJson(
-        properties,
-        category,
-      );
-    })
+          return EmergencyPlace.fromJson(properties, category);
+        })
         .whereType<EmergencyPlace>()
-        .where(
-          (place) =>
-      place.latitude != 0 &&
-          place.longitude != 0,
-    )
+        .where((place) => place.latitude != 0 && place.longitude != 0)
         .toList();
   }
 
-  // ============================================================
   // HOSPITALS
-  // ============================================================
 
   Future<List<EmergencyPlace>> getNearbyHospitals({
     required double latitude,
@@ -139,9 +117,7 @@ class EmergencyPlacesService {
     );
   }
 
-  // ============================================================
   // POLICE
-  // ============================================================
 
   Future<List<EmergencyPlace>> getNearbyPoliceStations({
     required double latitude,
@@ -154,9 +130,7 @@ class EmergencyPlacesService {
     );
   }
 
-  // ============================================================
   // FIRE STATIONS
-  // ============================================================
 
   Future<List<EmergencyPlace>> getNearbyFireStations({
     required double latitude,

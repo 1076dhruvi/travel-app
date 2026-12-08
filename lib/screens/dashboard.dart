@@ -72,11 +72,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int? _daysUntil(Trip trip) {
     try {
       final parts = trip.date.split('/');
-      final date = DateTime(int.parse(parts[2]), int.parse(parts[1]), int.parse(parts[0]));
+      final date = DateTime(
+        int.parse(parts[2]),
+        int.parse(parts[1]),
+        int.parse(parts[0]),
+      );
       final now = DateTime.now();
-      return DateTime(date.year, date.month, date.day)
-          .difference(DateTime(now.year, now.month, now.day))
-          .inDays;
+      return DateTime(
+        date.year,
+        date.month,
+        date.day,
+      ).difference(DateTime(now.year, now.month, now.day)).inDays;
     } catch (_) {
       return null;
     }
@@ -109,12 +115,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
         label: const Text(
           "Plan Trip",
           maxLines: 1,
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: 0.2),
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 15,
+            letterSpacing: 0.2,
+          ),
         ),
         onPressed: openCreateTrip,
       ),
       body: isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.coastalBlue))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppTheme.coastalBlue),
+            )
           : RefreshIndicator(
               color: AppTheme.coastalBlue,
               onRefresh: loadTrips,
@@ -123,7 +135,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 slivers: [
                   SliverToBoxAdapter(child: _buildHeader(topPad)),
                   if (trips.isEmpty)
-                    SliverFillRemaining(hasScrollBody: false, child: _buildEmptyState())
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _buildEmptyState(),
+                    )
                   else
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 110),
@@ -169,7 +184,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Top bar: greeting left, add button right ────────
+            // Top bar: greeting left, add button right
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -222,12 +237,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
                   ),
                 ),
               ],
             ),
-            // ── Stat row (only when trips exist) ────────────────
+            // Stat row (only when trips exist)
             if (trips.isNotEmpty) ...[
               const SizedBox(height: 14),
               Row(
@@ -244,7 +263,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Expanded(
                     child: _HeaderStat(
                       icon: Icons.public_rounded,
-                      value: '${trips.map((t) => t.location.toLowerCase()).toSet().length}',
+                      value:
+                          '${trips.map((t) => t.location.toLowerCase()).toSet().length}',
                       label: 'Places',
                       accentColor: const Color(0xFF0369A1),
                     ),
@@ -279,7 +299,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               color: AppTheme.coastalBlueLight,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.flight_takeoff_rounded, size: 48, color: AppTheme.coastalBlue),
+            child: const Icon(
+              Icons.flight_takeoff_rounded,
+              size: 48,
+              color: AppTheme.coastalBlue,
+            ),
           ),
           const SizedBox(height: 20),
           const Text(
@@ -295,7 +319,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const Text(
             'Create a trip to plan itineraries, maps, packing lists and budgets.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: Color(0xFF475569), height: 1.45),
+            style: TextStyle(
+              fontSize: 14,
+              color: Color(0xFF475569),
+              height: 1.45,
+            ),
           ),
           const SizedBox(height: 24),
           SizedBox(
@@ -304,11 +332,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: ElevatedButton.icon(
               onPressed: openCreateTrip,
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Create Your First Trip', style: TextStyle(fontWeight: FontWeight.w700)),
+              label: const Text(
+                'Create Your First Trip',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.coastalBlue,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
               ),
             ),
           ),
@@ -417,7 +450,11 @@ class _TripCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(22),
             boxShadow: const [
-              BoxShadow(color: Color(0x1A0284C7), blurRadius: 16, offset: Offset(0, 6)),
+              BoxShadow(
+                color: Color(0x1A0284C7),
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
             ],
           ),
           child: ClipRRect(
@@ -430,7 +467,11 @@ class _TripCard extends StatelessWidget {
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => const ColoredBox(
                     color: AppTheme.coastalBlue,
-                    child: Icon(Icons.landscape_rounded, size: 48, color: Colors.white70),
+                    child: Icon(
+                      Icons.landscape_rounded,
+                      size: 48,
+                      color: Colors.white70,
+                    ),
                   ),
                 ),
                 const DecoratedBox(
@@ -456,7 +497,8 @@ class _TripCard extends StatelessWidget {
                         children: [
                           _CardChip(
                             icon: Icons.calendar_today_rounded,
-                            label: '${trip.days} ${trip.days == 1 ? 'Day' : 'Days'}',
+                            label:
+                                '${trip.days} ${trip.days == 1 ? 'Day' : 'Days'}',
                           ),
                           const Spacer(),
                           _CardChip(
@@ -480,7 +522,11 @@ class _TripCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          const Icon(Icons.place_rounded, size: 15, color: Colors.white),
+                          const Icon(
+                            Icons.place_rounded,
+                            size: 15,
+                            color: Colors.white,
+                          ),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
@@ -540,7 +586,11 @@ class _CardChip extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
       ),

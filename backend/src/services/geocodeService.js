@@ -8,9 +8,7 @@ const GEOCODING_URL =
 const destinationGeocodeCache = new Map();
 const destinationGeocodeInFlight = new Map();
 
-// ============================================================
 // HELPERS
-// ============================================================
 
 const normalize = (value) => {
     return (value || "")
@@ -49,9 +47,7 @@ const distanceKm = (lat1, lon1, lat2, lon2) => {
 };
 
 
-// ============================================================
 // EXTRACT DESTINATION CONTEXT
-// ============================================================
 
 const getDestinationParts = (city) => {
 
@@ -73,9 +69,7 @@ const getDestinationParts = (city) => {
 };
 
 
-// ============================================================
 // EXTRACT LOCALITY FROM PLACE
-// ============================================================
 
 const getPlaceParts = (placeName) => {
 
@@ -91,9 +85,7 @@ const getPlaceParts = (placeName) => {
 };
 
 
-// ============================================================
 // GEOCODE DESTINATION CENTER
-// ============================================================
 
 const geocodeDestination = async (city) => {
     const cacheKey = normalize(city);
@@ -176,19 +168,7 @@ const geocodeDestinationUncached = async (city) => {
 };
 
 
-// ============================================================
-// SCORE A GEOCODING RESULT
-//
-// IMPORTANT:
-// This is intentionally NOT strict.
-//
-// We mainly care that:
-// 1. It is in India
-// 2. It resembles the requested place
-// 3. It is reasonably close to the destination
-//
-// We do NOT require exact city matching.
-// ============================================================
+// Score matches softly so valid nearby places are not rejected for city-name differences.
 
 const scoreResult = (
     feature,
@@ -237,9 +217,7 @@ const scoreResult = (
     let score = 0;
 
 
-    // --------------------------------------------------------
     // COUNTRY
-    // --------------------------------------------------------
 
     if (
         country === "india" ||
@@ -249,9 +227,7 @@ const scoreResult = (
     }
 
 
-    // --------------------------------------------------------
     // EXACT PLACE NAME
-    // --------------------------------------------------------
 
     if (
         name &&
@@ -326,16 +302,6 @@ const scoreResult = (
     }
 
 
-    // --------------------------------------------------------
-    // LOCALITY
-    //
-    // Example:
-    //
-    // Tiger's Leap, Lonavala
-    // Robber's Cave, Dehradun
-    // Sabarmati Ashram, Ahmedabad
-    // --------------------------------------------------------
-
     if (
         requestedLocality &&
         (
@@ -348,22 +314,6 @@ const scoreResult = (
         score += 40;
     }
 
-
-    // --------------------------------------------------------
-    // DESTINATION CONTEXT
-    //
-    // Do NOT require exact match.
-    //
-    // Gujarat can contain:
-    // Ahmedabad
-    // Kevadia
-    // Gandhinagar
-    //
-    // Uttarakhand can contain:
-    // Dehradun
-    // Mussoorie
-    // Rishikesh
-    // --------------------------------------------------------
 
     const destinationFirst =
         normalize(destination.first);
@@ -400,11 +350,8 @@ const scoreResult = (
     }
 
 
-    // --------------------------------------------------------
     // DISTANCE FROM DESTINATION CENTER
-    //
     // This is a SOFT score, not a hard rejection.
-    // --------------------------------------------------------
 
     if (
         destinationCenter &&
@@ -442,9 +389,7 @@ const scoreResult = (
 };
 
 
-// ============================================================
 // GEOCODE PLACE
-// ============================================================
 
 export const geocodePlace = async (
     placeName,
@@ -471,9 +416,7 @@ export const geocodePlace = async (
         }
 
 
-        // ----------------------------------------------------
         // Parse place
-        // ----------------------------------------------------
 
         const placeParts =
             getPlaceParts(placeName);
@@ -489,20 +432,15 @@ export const geocodePlace = async (
             getDestinationParts(city);
 
 
-        // ----------------------------------------------------
         // Get destination center
-        // ----------------------------------------------------
 
         const destinationCenter =
             await geocodeDestination(city);
 
 
-        // ----------------------------------------------------
         // Build multiple search queries
-        //
         // Start specific.
         // Then gradually broaden.
-        // ----------------------------------------------------
 
         const queries = [];
 
@@ -605,9 +543,7 @@ export const geocodePlace = async (
         }
 
 
-        // ----------------------------------------------------
         // REMOVE DUPLICATE COORDINATES
-        // ----------------------------------------------------
 
         const uniqueCandidates = [];
 
@@ -636,9 +572,7 @@ export const geocodePlace = async (
         }
 
 
-        // ----------------------------------------------------
         // SORT BY SCORE
-        // ----------------------------------------------------
 
         uniqueCandidates.sort(
             (a, b) =>
@@ -646,9 +580,7 @@ export const geocodePlace = async (
         );
 
 
-        // ----------------------------------------------------
         // NO RESULTS
-        // ----------------------------------------------------
 
         if (
             uniqueCandidates.length === 0
@@ -661,17 +593,7 @@ export const geocodePlace = async (
         }
 
 
-        // ----------------------------------------------------
-        // TAKE BEST RESULT
-        //
-        // IMPORTANT:
-        // We intentionally use a LOW threshold.
-        //
-        // This prevents the problem where legitimate
-        // attractions get rejected just because their
-        // administrative city doesn't match perfectly.
-        // ----------------------------------------------------
-
+        // Keep the threshold low so valid attractions survive administrative city mismatches.
         const best =
             uniqueCandidates[0];
 
@@ -679,10 +601,6 @@ export const geocodePlace = async (
         const properties =
             best.feature.properties;
 
-
-        console.info(
-            `Geocoded "${placeName}" after ${queriesAttempted} search ${queriesAttempted === 1 ? "query" : "queries"} (score ${best.score}).`
-        );
 
         return {
 
@@ -711,15 +629,7 @@ export const geocodePlace = async (
 
     } catch (error) {
 
-        console.log(
-            "\nGEOCODING ERROR:"
-        );
-
-        console.log(
-            error.response?.data ||
-            error.message
-        );
-
+        console.error("Geocoding error:", error.response?.data || error.message);
         throw error;
     }
 };

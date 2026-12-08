@@ -3,7 +3,6 @@ import 'package:path/path.dart';
 import '../models/trip.dart';
 import '../models/note.dart';
 import '../models/document.dart';
-import 'package:flutter/foundation.dart';
 
 class DatabaseService {
   static Database? _database;
@@ -22,7 +21,7 @@ class DatabaseService {
       version: 10,
 
       onCreate: (db, version) async {
-        // ================= TRIPS =================
+        // TRIPS
         await db.execute('''
           CREATE TABLE trips(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,7 +34,7 @@ class DatabaseService {
           )
         ''');
 
-        // ================= DOCUMENTS =================
+        // DOCUMENTS
         await db.execute('''
           CREATE TABLE travel_documents(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,7 +47,7 @@ class DatabaseService {
           )
         ''');
 
-        // ================= PACKING ITEMS =================
+        // PACKING ITEMS
         await db.execute('''
           CREATE TABLE packing_items(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,7 +57,7 @@ class DatabaseService {
           )
         ''');
 
-        // ================= EXPENSES =================
+        // EXPENSES
         await db.execute('''
           CREATE TABLE expenses(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,7 +69,7 @@ class DatabaseService {
           )
         ''');
 
-        // ================= NOTES =================
+        // NOTES
         await db.execute('''
           CREATE TABLE notes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -84,7 +83,7 @@ class DatabaseService {
           )
         ''');
 
-        // ================= ITINERARIES =================
+        // ITINERARIES
         await db.execute('''
           CREATE TABLE itineraries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,7 +92,7 @@ class DatabaseService {
           )
         ''');
 
-        // ================= ITINERARY CHUNKS =================
+        // ITINERARY CHUNKS
         await db.execute('''
           CREATE TABLE itinerary_chunks (
             trip_id INTEGER NOT NULL,
@@ -228,9 +227,7 @@ class DatabaseService {
     );
   }
 
-  // =========================================================
   // TRIPS
-  // =========================================================
 
   Future<int> insertTrip(Trip trip) async {
     final db = await database;
@@ -302,18 +299,12 @@ class DatabaseService {
     return await db.delete('trips', where: 'id = ?', whereArgs: [id]);
   }
 
-  // =========================================================
   // ITINERARY PERSISTENCE
-  // =========================================================
 
   static const int _chunkSize = 30000;
 
   Future<void> saveItinerary(int tripId, String jsonData) async {
     final db = await database;
-
-    debugPrint("ITINERARY SAVE: Database opened");
-    debugPrint("ITINERARY SAVE: Trip ID = $tripId");
-    debugPrint("ITINERARY SAVE: Data length = ${jsonData.length}");
 
     await db.transaction((txn) async {
       final batch = txn.batch();
@@ -328,7 +319,6 @@ class DatabaseService {
         'data': '',
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
-      // Split and save JSON into smaller pieces.
       int start = 0;
       int chunkIndex = 0;
 
@@ -362,10 +352,7 @@ class DatabaseService {
       }
 
       await batch.commit(noResult: true);
-      debugPrint("ITINERARY SAVE: Saved $chunkIndex chunks");
     });
-
-    debugPrint("ITINERARY SAVE: SUCCESS");
   }
 
   // Migrate an existing large itinerary without reading
@@ -385,8 +372,6 @@ class DatabaseService {
     final totalLength = lengthResult.first['data_length'] as int? ?? 0;
 
     if (totalLength == 0) return;
-
-    debugPrint("ITINERARY MIGRATION: $totalLength characters");
 
     int position = 1;
     int chunkIndex = 0;
@@ -420,15 +405,12 @@ class DatabaseService {
       chunkIndex++;
     }
 
-    // Replace the old large JSON with a small placeholder.
     await executor.update(
       'itineraries',
       {'data': ''},
       where: 'trip_id = ?',
       whereArgs: [tripId],
     );
-
-    debugPrint("ITINERARY MIGRATION: Saved $chunkIndex chunks");
   }
 
   Future<String?> getItinerary(int tripId) async {
@@ -505,9 +487,7 @@ class DatabaseService {
     );
   }
 
-  // =========================================================
   // PACKING ITEMS
-  // =========================================================
 
   Future<int> insertPackingItem(int tripId, String name) async {
     final db = await database;
@@ -553,9 +533,7 @@ class DatabaseService {
     await db.delete('packing_items', where: 'trip_id = ?', whereArgs: [tripId]);
   }
 
-  // =========================================================
   // TRAVEL DOCUMENTS
-  // =========================================================
 
   Future<int> insertDocument(TravelDocument doc) async {
     final db = await database;
@@ -590,9 +568,7 @@ class DatabaseService {
     );
   }
 
-  // =========================================================
   // NOTES
-  // =========================================================
 
   Future<int> insertNote(Note note) async {
     final db = await database;
@@ -645,9 +621,7 @@ class DatabaseService {
     );
   }
 
-  // =========================================================
   // EXPENSES
-  // =========================================================
 
   Future<void> addExpense(
     int tripId,

@@ -80,22 +80,21 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 children: [
                   const SizedBox(height: 12),
 
-                  // ── Back ─────────────────────────────────────
+                  // Back
                   const AuthBackArrow(),
 
                   const SizedBox(height: 20),
 
-                  // ── Header ───────────────────────────────────
+                  // Header
                   const AuthHeader(
                     icon: Icons.explore_rounded,
                     title: 'Create Account',
-                    subtitle:
-                        'Join thousands of travellers planning with AI',
+                    subtitle: 'Join thousands of travellers planning with AI',
                   ),
 
                   const SizedBox(height: 32),
 
-                  // ── Name ─────────────────────────────────────
+                  // Name
                   AuthField(
                     controller: _nameController,
                     label: 'Full Name',
@@ -112,7 +111,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                   const SizedBox(height: 14),
 
-                  // ── Email ────────────────────────────────────
+                  // Email
                   AuthField(
                     controller: _emailController,
                     label: 'Email Address',
@@ -132,7 +131,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                   const SizedBox(height: 14),
 
-                  // ── Password ─────────────────────────────────
+                  // Password
                   AuthField(
                     controller: _passwordController,
                     label: 'Password',
@@ -147,8 +146,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         color: AppTheme.textCoastalMuted,
                         size: 20,
                       ),
-                      onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) {
@@ -163,7 +162,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                   const SizedBox(height: 14),
 
-                  // ── Confirm Password ─────────────────────────
+                  // Confirm Password
                   AuthField(
                     controller: _confirmController,
                     label: 'Confirm Password',
@@ -194,12 +193,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                   const SizedBox(height: 18),
 
-                  // ── Password Strength ─────────────────────────
+                  // Password Strength
                   _PasswordStrength(password: _passwordController.text),
 
                   const SizedBox(height: 18),
 
-                  // ── Terms Checkbox ───────────────────────────
+                  // Terms Checkbox
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -213,7 +212,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             borderRadius: BorderRadius.circular(5),
                           ),
                           side: const BorderSide(
-                              color: AppTheme.borderBlueGrey, width: 1.5),
+                            color: AppTheme.borderBlueGrey,
+                            width: 1.5,
+                          ),
                           onChanged: (v) =>
                               setState(() => _agreedToTerms = v ?? false),
                         ),
@@ -221,8 +222,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(
-                              () => _agreedToTerms = !_agreedToTerms),
+                          onTap: () =>
+                              setState(() => _agreedToTerms = !_agreedToTerms),
                           child: const Text.rich(
                             TextSpan(
                               text: 'I agree to the ',
@@ -256,7 +257,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                   const SizedBox(height: 26),
 
-                  // ── Sign Up Button ───────────────────────────
+                  // Sign Up Button
                   AuthPrimaryButton(
                     label: 'Create Account',
                     icon: Icons.travel_explore_rounded,
@@ -270,7 +271,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                   const SizedBox(height: 24),
 
-                  // ── Log In Prompt ─────────────────────────────
+                  // Log In Prompt
                   Center(
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -287,7 +288,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             Navigator.pushReplacement(
                               context,
                               MaterialPageRoute(
-                                  builder: (_) => const LoginScreen()),
+                                builder: (_) => const LoginScreen(),
+                              ),
                             );
                           },
                           child: const Text(
@@ -313,7 +315,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 }
 
-// ── Password Strength Indicator ───────────────────────────────────────────────
+// Password Strength Indicator
 
 class _PasswordStrength extends StatelessWidget {
   final String password;

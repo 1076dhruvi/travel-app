@@ -9,10 +9,7 @@ import '../theme/app_theme.dart';
 class CreateTrip extends StatefulWidget {
   final Trip? trip;
 
-  const CreateTrip({
-    super.key,
-    this.trip,
-  });
+  const CreateTrip({super.key, this.trip});
 
   @override
   State<CreateTrip> createState() => _CreateTripState();
@@ -70,9 +67,7 @@ class _CreateTripState extends State<CreateTrip> {
     super.dispose();
   }
 
-  // ------------------------------------------------------------
   // LOCATION SEARCH
-  // ------------------------------------------------------------
 
   Future<void> searchLocations(String query) async {
     if (query.trim().length < 2) {
@@ -108,9 +103,7 @@ class _CreateTripState extends State<CreateTrip> {
     }
   }
 
-  // ------------------------------------------------------------
   // SELECT LOCATION
-  // ------------------------------------------------------------
 
   void selectLocation(Map<String, dynamic> place) {
     setState(() {
@@ -134,9 +127,7 @@ class _CreateTripState extends State<CreateTrip> {
     });
   }
 
-  // ------------------------------------------------------------
   // DATE PICKER
-  // ------------------------------------------------------------
 
   Future<void> pickDate() async {
     DateTime initial = DateTime.now();
@@ -179,9 +170,7 @@ class _CreateTripState extends State<CreateTrip> {
     }
   }
 
-  // ------------------------------------------------------------
   // NAVIGATION BETWEEN STEPS
-  // ------------------------------------------------------------
 
   void goToDetails() {
     if (locationController.text.trim().isEmpty) {
@@ -209,9 +198,7 @@ class _CreateTripState extends State<CreateTrip> {
     });
   }
 
-  // ------------------------------------------------------------
   // SAVE TRIP
-  // ------------------------------------------------------------
 
   Future<void> saveTrip() async {
     if (titleController.text.trim().isEmpty ||
@@ -277,9 +264,7 @@ class _CreateTripState extends State<CreateTrip> {
     }
   }
 
-  // ------------------------------------------------------------
   // BUILD
-  // ------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -308,8 +293,8 @@ class _CreateTripState extends State<CreateTrip> {
               isEditing
                   ? "Edit Trip"
                   : currentStep == 0
-                      ? "Plan New Trip"
-                      : "Trip Details",
+                  ? "Plan New Trip"
+                  : "Trip Details",
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -318,7 +303,9 @@ class _CreateTripState extends State<CreateTrip> {
             ),
             if (!isEditing)
               Text(
-                currentStep == 0 ? "Step 1 of 2: Destination" : "Step 2 of 2: Details",
+                currentStep == 0
+                    ? "Step 1 of 2: Destination"
+                    : "Step 2 of 2: Details",
                 style: TextStyle(
                   fontSize: 11,
                   color: Colors.white.withValues(alpha: 0.75),
@@ -330,16 +317,12 @@ class _CreateTripState extends State<CreateTrip> {
       ),
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 250),
-        child: currentStep == 0
-            ? _buildLocationStep()
-            : _buildDetailsStep(),
+        child: currentStep == 0 ? _buildLocationStep() : _buildDetailsStep(),
       ),
     );
   }
 
-  // ============================================================
-  // STEP 1 — DESTINATION SEARCH
-  // ============================================================
+  // Destination search.
 
   Widget _buildLocationStep() {
     return SingleChildScrollView(
@@ -447,21 +430,21 @@ class _CreateTripState extends State<CreateTrip> {
                         ),
                       )
                     : locationController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(
-                              Icons.close_rounded,
-                              color: AppTheme.textCoastalMuted,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                locationController.clear();
-                                locationSuggestions = [];
-                                selectedLocation = null;
-                              });
-                            },
-                          )
-                        : null,
+                    ? IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: AppTheme.textCoastalMuted,
+                          size: 20,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            locationController.clear();
+                            locationSuggestions = [];
+                            selectedLocation = null;
+                          });
+                        },
+                      )
+                    : null,
                 hintText: "Enter destination (e.g. Paris, Goa, Tokyo)",
                 hintStyle: const TextStyle(
                   color: AppTheme.textCoastalMuted,
@@ -512,9 +495,7 @@ class _CreateTripState extends State<CreateTrip> {
                   ),
                   backgroundColor: Colors.white,
                   surfaceTintColor: Colors.transparent,
-                  side: const BorderSide(
-                    color: AppTheme.borderBlueGrey,
-                  ),
+                  side: const BorderSide(color: AppTheme.borderBlueGrey),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                   ),
@@ -536,7 +517,9 @@ class _CreateTripState extends State<CreateTrip> {
             width: double.infinity,
             height: 52,
             child: ElevatedButton(
-              onPressed: locationController.text.trim().isEmpty ? null : goToDetails,
+              onPressed: locationController.text.trim().isEmpty
+                  ? null
+                  : goToDetails,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.coastalBlue,
                 disabledBackgroundColor: AppTheme.borderBlueGrey,
@@ -551,10 +534,7 @@ class _CreateTripState extends State<CreateTrip> {
                 children: [
                   Text(
                     "Continue to Details",
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   SizedBox(width: 8),
                   Icon(Icons.arrow_forward_rounded, size: 18),
@@ -567,9 +547,7 @@ class _CreateTripState extends State<CreateTrip> {
     );
   }
 
-  // ============================================================
   // SEARCH RESULTS
-  // ============================================================
 
   Widget _buildSearchResults() {
     return Container(
@@ -637,9 +615,7 @@ class _CreateTripState extends State<CreateTrip> {
     );
   }
 
-  // ============================================================
   // SELECTED LOCATION
-  // ============================================================
 
   Widget _buildSelectedLocation() {
     return Container(
@@ -648,9 +624,7 @@ class _CreateTripState extends State<CreateTrip> {
       decoration: BoxDecoration(
         color: AppTheme.coastalBlueLight.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.coastalBlue.withValues(alpha: 0.3),
-        ),
+        border: Border.all(color: AppTheme.coastalBlue.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -712,9 +686,7 @@ class _CreateTripState extends State<CreateTrip> {
     );
   }
 
-  // ============================================================
-  // STEP 2 — TRIP DETAILS
-  // ============================================================
+  // Trip details.
 
   Widget _buildDetailsStep() {
     return SingleChildScrollView(
@@ -871,7 +843,10 @@ class _CreateTripState extends State<CreateTrip> {
                 child: Row(
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.remove, color: AppTheme.coastalBlue),
+                      icon: const Icon(
+                        Icons.remove,
+                        color: AppTheme.coastalBlue,
+                      ),
                       onPressed: () {
                         int cur = int.tryParse(daysController.text) ?? 1;
                         if (cur > 1) {
@@ -904,15 +879,13 @@ class _CreateTripState extends State<CreateTrip> {
             decoration: BoxDecoration(
               color: AppTheme.coastalBlueLight.withValues(alpha: 0.4),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.coastalBlue.withValues(alpha: 0.2)),
+              border: Border.all(
+                color: AppTheme.coastalBlue.withValues(alpha: 0.2),
+              ),
             ),
             child: const Row(
               children: [
-                Icon(
-                  Icons.auto_awesome,
-                  size: 18,
-                  color: AppTheme.coastalBlue,
-                ),
+                Icon(Icons.auto_awesome, size: 18, color: AppTheme.coastalBlue),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -938,7 +911,9 @@ class _CreateTripState extends State<CreateTrip> {
               onPressed: isSaving ? null : saveTrip,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.coastalBlue,
-                disabledBackgroundColor: AppTheme.coastalBlue.withValues(alpha: 0.6),
+                disabledBackgroundColor: AppTheme.coastalBlue.withValues(
+                  alpha: 0.6,
+                ),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -965,7 +940,9 @@ class _CreateTripState extends State<CreateTrip> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          widget.trip == null ? "Create Adventure" : "Update Trip Details",
+                          widget.trip == null
+                              ? "Create Adventure"
+                              : "Update Trip Details",
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -980,9 +957,7 @@ class _CreateTripState extends State<CreateTrip> {
     );
   }
 
-  // ============================================================
   // COMMON INPUT FIELD
-  // ============================================================
 
   Widget _buildField({
     required TextEditingController controller,
@@ -1014,17 +989,9 @@ class _CreateTripState extends State<CreateTrip> {
           color: AppTheme.coastalNavyDark,
         ),
         decoration: InputDecoration(
-          prefixIcon: Icon(
-            icon,
-            color: AppTheme.coastalBlue,
-            size: 22,
-          ),
+          prefixIcon: Icon(icon, color: AppTheme.coastalBlue, size: 22),
           suffixIcon: suffixIcon != null
-              ? Icon(
-                  suffixIcon,
-                  color: AppTheme.textCoastalMuted,
-                  size: 20,
-                )
+              ? Icon(suffixIcon, color: AppTheme.textCoastalMuted, size: 20)
               : null,
           labelText: label,
           labelStyle: const TextStyle(

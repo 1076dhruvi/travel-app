@@ -1,4 +1,3 @@
-
 import 'dart:io' show File, Platform;
 import 'package:flutter/foundation.dart';
 
@@ -11,11 +10,9 @@ class AppConfig {
   );
 
   // Optional emulator override.
-  // --dart-define=USE_EMULATOR=true
-  // --dart-define=USE_EMULATOR=false
-  static const String _definedEmulator = String.fromEnvironment(
-    'USE_EMULATOR',
-  );
+  // dart-define=USE_EMULATOR=true
+  // dart-define=USE_EMULATOR=false
+  static const String _definedEmulator = String.fromEnvironment('USE_EMULATOR');
 
   // Detect Android emulator.
   static bool get isAndroidEmulator {
@@ -73,10 +70,8 @@ class AppConfig {
   static String get healthUrl => '$backendUrl/api/health';
 
   // Itinerary generation endpoint.
-  static String get itineraryGenerateUrl =>
-      '$apiBaseUrl/itinerary/generate';
+  static String get itineraryGenerateUrl => '$apiBaseUrl/itinerary/generate';
 
   // Routing optimization endpoint.
-  static String get routingOptimizeUrl =>
-      '$apiBaseUrl/routing/optimize';
+  static String get routingOptimizeUrl => '$apiBaseUrl/routing/optimize';
 }

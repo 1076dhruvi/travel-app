@@ -50,7 +50,8 @@ class _PackingChecklistState extends State<PackingChecklist> {
     bool isGoa = location.contains("goa");
     bool isBeach = isGoa || location.contains("beach");
 
-    bool isColdPlace = location.contains("manali") ||
+    bool isColdPlace =
+        location.contains("manali") ||
         location.contains("shimla") ||
         location.contains("kashmir") ||
         location.contains("leh") ||
@@ -60,21 +61,11 @@ class _PackingChecklistState extends State<PackingChecklist> {
         location.contains("mussoorie");
 
     if (isColdPlace) {
-      items.addAll([
-        "Heavy Jacket",
-        "Thermal Wear",
-        "Gloves",
-        "Woolen Socks",
-      ]);
+      items.addAll(["Heavy Jacket", "Thermal Wear", "Gloves", "Woolen Socks"]);
     }
 
     if (isBeach) {
-      items.addAll([
-        "Sunglasses",
-        "Swimwear",
-        "Sunscreen",
-        "Flip Flops",
-      ]);
+      items.addAll(["Sunglasses", "Swimwear", "Sunscreen", "Flip Flops"]);
     }
 
     if (!isColdPlace && !isBeach) {
@@ -82,7 +73,12 @@ class _PackingChecklistState extends State<PackingChecklist> {
         items.addAll(["Light Cotton Clothes", "Cap", "Sunscreen"]);
       }
       if (isPeakSummer) {
-        items.addAll(["Breathable Clothes", "Hat", "Electrolyte Pack", "Sunscreen"]);
+        items.addAll([
+          "Breathable Clothes",
+          "Hat",
+          "Electrolyte Pack",
+          "Sunscreen",
+        ]);
       }
       if (isRainy) {
         items.addAll([
@@ -94,13 +90,22 @@ class _PackingChecklistState extends State<PackingChecklist> {
         ]);
       }
       if (isPostMonsoon) {
-        items.addAll(["Light Jacket", "Comfortable Shoes", "Full Sleeve Shirt"]);
+        items.addAll([
+          "Light Jacket",
+          "Comfortable Shoes",
+          "Full Sleeve Shirt",
+        ]);
       }
       if (isEarlyWinter) {
         items.addAll(["Sweater", "Light Jacket", "Warm Socks"]);
       }
       if (isWinter) {
-        items.addAll(["Warm Jacket", "Full Sleeves", "Thermal Wear", "Warm Socks"]);
+        items.addAll([
+          "Warm Jacket",
+          "Full Sleeves",
+          "Thermal Wear",
+          "Warm Socks",
+        ]);
       }
     }
 
@@ -118,7 +123,10 @@ class _PackingChecklistState extends State<PackingChecklist> {
   Future<void> _initChecklist() async {
     final existing = await DatabaseService().getPackingItems(widget.tripId);
     if (existing.isEmpty) {
-      List<String> suggestions = getSmartSuggestions(widget.location, widget.date);
+      List<String> suggestions = getSmartSuggestions(
+        widget.location,
+        widget.date,
+      );
       for (var item in suggestions) {
         await DatabaseService().insertPackingItem(widget.tripId, item);
       }
@@ -183,7 +191,7 @@ class _PackingChecklistState extends State<PackingChecklist> {
       ),
       body: Column(
         children: [
-          // ── Progress Header Card ────────────────────────────────
+          // Progress Header Card
           Container(
             padding: const EdgeInsets.all(16),
             decoration: const BoxDecoration(
@@ -224,7 +232,10 @@ class _PackingChecklistState extends State<PackingChecklist> {
                       ],
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: progressPercentage == 1.0
                             ? const Color(0xFFDCFCE7)
@@ -251,14 +262,16 @@ class _PackingChecklistState extends State<PackingChecklist> {
                     value: progressPercentage,
                     minHeight: 8,
                     backgroundColor: AppTheme.surfaceBlueGrey,
-                    valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.coastalBlue),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      AppTheme.coastalBlue,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
 
-          // ── Add Item Input Row ──────────────────────────────────
+          // Add Item Input Row
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: Row(
@@ -266,24 +279,41 @@ class _PackingChecklistState extends State<PackingChecklist> {
                 Expanded(
                   child: TextField(
                     controller: itemController,
-                    style: const TextStyle(fontSize: 14, color: AppTheme.textSlatePrimary),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppTheme.textSlatePrimary,
+                    ),
                     decoration: InputDecoration(
                       hintText: "Add personal packing item...",
-                      prefixIcon: const Icon(Icons.add_task_rounded, color: AppTheme.coastalBlue, size: 20),
+                      prefixIcon: const Icon(
+                        Icons.add_task_rounded,
+                        color: AppTheme.coastalBlue,
+                        size: 20,
+                      ),
                       filled: true,
                       fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: AppTheme.borderBlueGrey),
+                        borderSide: const BorderSide(
+                          color: AppTheme.borderBlueGrey,
+                        ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: AppTheme.borderBlueGrey),
+                        borderSide: const BorderSide(
+                          color: AppTheme.borderBlueGrey,
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(color: AppTheme.coastalBlue, width: 1.6),
+                        borderSide: const BorderSide(
+                          color: AppTheme.coastalBlue,
+                          width: 1.6,
+                        ),
                       ),
                     ),
                     onSubmitted: (_) => _addItem(),
@@ -295,7 +325,10 @@ class _PackingChecklistState extends State<PackingChecklist> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.coastalBlue,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -306,7 +339,7 @@ class _PackingChecklistState extends State<PackingChecklist> {
             ),
           ),
 
-          // ── Items List ──────────────────────────────────────────
+          // Items List
           Expanded(
             child: items.isEmpty
                 ? const Center(
@@ -341,7 +374,10 @@ class _PackingChecklistState extends State<PackingChecklist> {
                           ],
                         ),
                         child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
                           leading: Checkbox(
                             value: isDone,
                             activeColor: AppTheme.coastalBlue,
@@ -354,11 +390,15 @@ class _PackingChecklistState extends State<PackingChecklist> {
                             item['name'] ?? "",
                             style: TextStyle(
                               fontSize: 14,
-                              fontWeight: isDone ? FontWeight.normal : FontWeight.w600,
+                              fontWeight: isDone
+                                  ? FontWeight.normal
+                                  : FontWeight.w600,
                               color: isDone
                                   ? AppTheme.textCoastalMuted
                                   : AppTheme.textSlatePrimary,
-                              decoration: isDone ? TextDecoration.lineThrough : null,
+                              decoration: isDone
+                                  ? TextDecoration.lineThrough
+                                  : null,
                             ),
                           ),
                           trailing: IconButton(

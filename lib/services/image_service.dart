@@ -13,19 +13,20 @@ class ImageService {
 
     final response = await http.get(
       url,
-      headers: {
-        "Authorization": "Client-ID $accessKey",
-      },
+      headers: {"Authorization": "Client-ID $accessKey"},
     );
 
-    print("Status Code: ${response.statusCode}");
+    if (response.statusCode != 200) return null;
 
-if (response.statusCode == 200) {
-  final data = jsonDecode(response.body);
+    final data = jsonDecode(response.body);
+    if (data is! Map) return null;
 
-  return data["results"][0]["urls"]["regular"];
-}
+    final results = data["results"];
+    if (results is! List || results.isEmpty || results.first is! Map) {
+      return null;
+    }
 
-return null;
+    final urls = results.first["urls"];
+    return urls is Map ? urls["regular"] as String? : null;
   }
 }

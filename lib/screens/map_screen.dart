@@ -98,7 +98,7 @@ class _MapScreenState extends State<MapScreen> {
   // In-memory cache for OSRM routes to avoid repeated network requests
   static final Map<String, List<List<double>>> _osrmCache = {};
 
-  // ── Coordinated Day colour palette (AppTheme) ─────────────
+  // Coordinated Day colour palette (AppTheme)
   List<Color> get dayColors => AppTheme.dayColors;
 
   Color _getDayColor(int dayNum) {
@@ -118,7 +118,7 @@ class _MapScreenState extends State<MapScreen> {
     return AppTheme.getModeHexColor(mode);
   }
 
-  // ── Place Sanitization & Deduplication ────────────────────
+  // Place Sanitization & Deduplication
 
   List<ItineraryPlace> get _sanitizedPlaces {
     final seen = <String>{};
@@ -205,7 +205,7 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
-  // ── User Current Location (GPS) ───────────────────────────
+  // User Current Location (GPS)
 
   Future<void> _getCurrentLocation({bool centerOnUser = false}) async {
     setState(() => loadingLocation = true);
@@ -296,7 +296,7 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  // ── Camera Positioning & Bounding ─────────────────────────
+  // Camera Positioning & Bounding
 
   double _haversineKm(double lat1, double lon1, double lat2, double lon2) {
     const p = 0.017453292519943295;
@@ -449,7 +449,7 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  // ── OSRM Road Routing Engine ───────────────────────────────
+  // OSRM Road Routing Engine
 
   Future<List<List<double>>?> _fetchOsrmRoute(
     double lat1,
@@ -527,7 +527,7 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    // ── Clean up previously added layers & sources ──────────
+    // Clean up previously added layers & sources
     // First, inspect the live style to remove any route layers
     try {
       // ignore: invalid_use_of_visible_for_testing_member
@@ -563,7 +563,7 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    // ── Helper: add one GeoJSON source + LineLayer safely ───
+    // Helper: add one GeoJSON source + LineLayer safely
     Future<void> addRouteLayer({
       required String sourceId,
       required String layerId,
@@ -663,7 +663,7 @@ class _MapScreenState extends State<MapScreen> {
       }
     }
 
-    // ── 1. Rich per-leg polylines from backend Routes API ───
+    // 1. Rich per-leg polylines from backend Routes API
     final availableLegs = _filteredLegs;
     debugPrint(
       'MapScreen: _doUpdateRoutesForDay[$day] (gen $currentGen) — ${availableLegs.length} legs, ${_filteredPlaces.length} places',
@@ -792,7 +792,7 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    // ── 2. Fallback: consecutive OSRM segments between places ─
+    // 2. Fallback: consecutive OSRM segments between places
     final places = _filteredPlaces;
     if (places.isEmpty || (places.length < 2 && widget.startPoint == null)) {
       debugPrint('MapScreen: fallback skipped — insufficient stops');
@@ -884,7 +884,7 @@ class _MapScreenState extends State<MapScreen> {
     _updateRoutesForDay(day);
   }
 
-  // ── Open in Google Maps ───────────────────────────────────
+  // Open in Google Maps
 
   Future<void> _openInGoogleMaps() async {
     try {
@@ -950,7 +950,7 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  // ── Place & Leg Details Bottom Sheets ─────────────────────
+  // Place & Leg Details Bottom Sheets
 
   void _showPlaceDetailsSheet(ItineraryPlace place) {
     final color = _getDayColor(place.dayNumber);
@@ -1329,7 +1329,7 @@ class _MapScreenState extends State<MapScreen> {
     return Icons.local_taxi;
   }
 
-  // ── Style Selection Dialog ────────────────────────────────
+  // Style Selection Dialog
 
   void _showStylePicker() {
     showModalBottomSheet(
@@ -1412,7 +1412,7 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  // ── Build Method ──────────────────────────────────────────
+  // Build Method
 
   @override
   Widget build(BuildContext context) {
@@ -1454,7 +1454,7 @@ class _MapScreenState extends State<MapScreen> {
       ),
       body: Stack(
         children: [
-          // ── MapLibre Map ──────────────────────────────────
+          // MapLibre Map
           MapLibreMap(
             key: ValueKey(_selectedStyle.url),
             options: MapOptions(
@@ -1670,7 +1670,7 @@ class _MapScreenState extends State<MapScreen> {
             ],
           ),
 
-          // ── Top Day Filter Chips ──────────────────────────
+          // Top Day Filter Chips
           if (_availableDays.isNotEmpty)
             Positioned(
               top: 12,
@@ -1738,7 +1738,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
 
-          // ── Style Load Error / Slow Network Banner ────────
+          // Style Load Error / Slow Network Banner
           if (_hasStyleLoadError)
             Positioned(
               top: 60,
@@ -1792,7 +1792,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
 
-          // ── Loading Overlay ───────────────────────────────
+          // Loading Overlay
           if (!isMapReady)
             Positioned(
               top: 70,
@@ -1833,7 +1833,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
 
-          // ── Empty State ───────────────────────────────────
+          // Empty State
           if (filtered.isEmpty && widget.startPoint == null)
             Center(
               child: Card(
@@ -1880,7 +1880,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
 
-          // ── On-Map Floating Camera & Control Buttons ──────
+          // On-Map Floating Camera & Control Buttons
           Positioned(
             right: 14,
             bottom: filtered.isNotEmpty ? 130 : 30,
@@ -1963,7 +1963,7 @@ class _MapScreenState extends State<MapScreen> {
             ),
           ),
 
-          // ── Bottom Place Cards Carousel ───────────────────
+          // Bottom Place Cards Carousel
           if (filtered.isNotEmpty)
             Positioned(
               left: 0,

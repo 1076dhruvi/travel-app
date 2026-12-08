@@ -53,7 +53,6 @@ async function mapWithConcurrency(items, concurrency, mapper) {
 
 export const generateItinerary = async (req, res) => {
   const generationStartedAt = Date.now();
-  console.log("\n[LOG] Starting End-to-End Itinerary Generation Pipeline...");
 
   try {
     const {
@@ -78,7 +77,6 @@ export const generateItinerary = async (req, res) => {
         : null;
 
     // Start-area discovery, city lookup, and Gemini suggestions are independent.
-    console.log(`[LOG] Requesting Gemini day attractions for ${destination} (${days} days)...`);
     let geminiPlanUnavailable = false;
     const [cityCenter, geminiDayPlans, nearbyStartAttractions] = await Promise.all([
       measure("city_center", () => getCityCenter(destination)),
@@ -115,7 +113,6 @@ export const generateItinerary = async (req, res) => {
     }
 
     // 4. Verify candidates through Places API, dedupe trip-wide, then top up to the daily minimum.
-    console.log(`[LOG] Resolving attractions with Places API Text Search & deduping trip-wide...`);
     const MIN_PER_DAY = 5;
     const MAX_PER_DAY = 6;
     const target = days * MIN_PER_DAY;
@@ -142,7 +139,6 @@ export const generateItinerary = async (req, res) => {
       if (isNaN(pLat) || isNaN(pLon)) return false;
 
       if (placeInfo.closedToday) {
-        console.log(`[HOURS] Skipping ${placeInfo.name}: closed on the current weekday per Places data`);
         return false;
       }
       if (cityCenterLat != null && cityCenterLon != null) {
@@ -170,7 +166,6 @@ export const generateItinerary = async (req, res) => {
         tripUsedPlaceIds.has(coordKey) ||
         nearbyDuplicate
       ) {
-        console.log(`[DEDUPE] Dropping duplicate: ${placeInfo.name || attr.name}`);
         return false;
       }
       const classification = classifyAttraction(placeInfo, attr.name, interests);
@@ -236,9 +231,6 @@ export const generateItinerary = async (req, res) => {
           });
         }
       });
-      console.log(
-        `[LOG] Prioritized ${allVerifiedPlaces.length} verified attractions near ${effectiveStart.name}.`
-      );
     }
 
     const verifyCandidateEntries = async (entries) => {
@@ -266,8 +258,6 @@ export const generateItinerary = async (req, res) => {
       );
       await verifyCandidateEntries(entries);
     });
-    console.log(`[LOG] Verified ${allVerifiedPlaces.length}/${target} needed after initial Gemini pass.`);
-
     // Top-up round 1: ask Gemini for more, excluding everything already used or rejected
     await measure("gemini_topup_and_verification", async () => {
       if (geminiPlanUnavailable) return;
@@ -305,7 +295,6 @@ export const generateItinerary = async (req, res) => {
       });
     }
 
-    console.log(`[LOG] Successfully verified ${allVerifiedPlaces.length} unique attractions for ${days} days.`);
     const shortfall = Math.max(0, target - allVerifiedPlaces.length);
     if (shortfall > 0) {
       console.warn(`[WARN] Only ${allVerifiedPlaces.length} verified attractions available; need ${target} for ${MIN_PER_DAY}/day.`);
@@ -393,8 +382,6 @@ export const generateItinerary = async (req, res) => {
       async (dayIndex) => {
       const dayNum = dayIndex + 1;
       const clusterPlaces = clusters[dayIndex] || [];
-
-      console.log(`[LOG] Processing Clustered Day ${dayNum} (${clusterPlaces.length} attractions)...`);
 
       // Set day label on each place
       const dayPlaces = clusterPlaces.map((p) => ({
@@ -497,7 +484,6 @@ export const generateItinerary = async (req, res) => {
     );
     console.info(`[TIMING] routing_and_scheduling_ms=${Date.now() - routingStartedAt}`);
 
-    console.log("[SUCCESS] Complete Itinerary Generated Successfully with Multi-mode Legs!");
     console.info(`[TIMING] generation_total_ms=${Date.now() - generationStartedAt}`);
 
     return res.json({

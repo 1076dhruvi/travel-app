@@ -22,9 +22,7 @@ class TripDashboardApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: const WelcomeScreen(),
-      routes: {
-        '/home': (_) => const DashboardScreen(),
-      },
+      routes: {'/home': (_) => const DashboardScreen()},
     );
   }
 }

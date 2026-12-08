@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
@@ -13,10 +12,7 @@ class RoutingService {
     final response = await http.post(
       url,
       headers: {"Content-Type": "application/json"},
-      body: jsonEncode({
-        "start": start,
-        "end": end,
-      }),
+      body: jsonEncode({"start": start, "end": end}),
     );
 
     if (response.statusCode == 200) {

@@ -43,14 +43,14 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   void _goSignUp() => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const SignUpScreen()),
-      );
+    context,
+    MaterialPageRoute(builder: (_) => const SignUpScreen()),
+  );
 
   void _goLogin() => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-      );
+    context,
+    MaterialPageRoute(builder: (_) => const LoginScreen()),
+  );
 
   void _goGuest() => Navigator.pushReplacementNamed(context, '/home');
 
@@ -171,7 +171,9 @@ class _HeroSection extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.28),
+                    ),
                   ),
                   child: const Icon(
                     Icons.travel_explore_rounded,
@@ -237,7 +239,10 @@ class _HeroSection extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: const [
-                    _HeroChip(icon: Icons.auto_awesome, label: 'AI itineraries'),
+                    _HeroChip(
+                      icon: Icons.auto_awesome,
+                      label: 'AI itineraries',
+                    ),
                     _HeroChip(icon: Icons.map_outlined, label: 'Live maps'),
                     _HeroChip(icon: Icons.luggage_outlined, label: 'Packing'),
                   ],

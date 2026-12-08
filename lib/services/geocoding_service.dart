@@ -284,24 +284,20 @@ class GeocodingService {
 
     final parts = <String>[];
 
-    // Priority 1: Include specific location/attraction name
     if (name.isNotEmpty) {
       parts.add(name);
     }
 
-    // Priority 2: Add city if it's different from the place name
     if (city.isNotEmpty && city.toLowerCase() != name.toLowerCase()) {
       parts.add(city);
     }
 
-    // Priority 3: Add state
     if (state.isNotEmpty &&
         state.toLowerCase() != name.toLowerCase() &&
         state.toLowerCase() != city.toLowerCase()) {
       parts.add(state);
     }
 
-    // Priority 4: Add country
     if (country.isNotEmpty) {
       parts.add(country);
     }
@@ -309,7 +305,6 @@ class GeocodingService {
     return parts.join(", ");
   }
 
-  // Used across the app for fallback coordinates lookup
   Future<Map<String, double>?> getCoordinates(String location) async {
     final trimmedLocation = location.trim();
     if (trimmedLocation.isEmpty) return null;

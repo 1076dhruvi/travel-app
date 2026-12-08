@@ -41,7 +41,6 @@ class NoteItem extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Left color strip indicator
             Container(
               width: 5,
               decoration: BoxDecoration(
@@ -53,7 +52,6 @@ class NoteItem extends StatelessWidget {
               ),
             ),
 
-            // Note body
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
@@ -78,7 +76,6 @@ class NoteItem extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
 
-                        // Pin Action
                         IconButton(
                           onPressed: onPin,
                           tooltip: note.isPinned ? "Unpin Note" : "Pin Note",
@@ -96,7 +93,6 @@ class NoteItem extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
 
-                        // Edit Action
                         IconButton(
                           onPressed: onEdit,
                           tooltip: "Edit Note",
@@ -110,7 +106,6 @@ class NoteItem extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
 
-                        // Delete Action
                         IconButton(
                           onPressed: onDelete,
                           tooltip: "Delete Note",
@@ -148,7 +143,10 @@ class NoteItem extends StatelessWidget {
                         ),
                         if (note.reminderTime != null)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppTheme.coastalBlueLight,
                               borderRadius: BorderRadius.circular(6),
@@ -156,7 +154,11 @@ class NoteItem extends StatelessWidget {
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.notifications_active_rounded, size: 11, color: AppTheme.coastalBlueDark),
+                                Icon(
+                                  Icons.notifications_active_rounded,
+                                  size: 11,
+                                  color: AppTheme.coastalBlueDark,
+                                ),
                                 SizedBox(width: 4),
                                 Text(
                                   "Reminder Set",

@@ -11,29 +11,20 @@ import '../services/geocoding_service.dart';
 class EmergencyDirectory extends StatefulWidget {
   final String location;
 
-  const EmergencyDirectory({
-    super.key,
-    required this.location,
-  });
+  const EmergencyDirectory({super.key, required this.location});
 
   @override
   State<EmergencyDirectory> createState() => _EmergencyDirectoryState();
 }
 
 class _EmergencyDirectoryState extends State<EmergencyDirectory> {
-  // ============================================================
   // SERVICES
-  // ============================================================
 
-  final EmergencyPlacesService _placesService =
-  EmergencyPlacesService();
+  final EmergencyPlacesService _placesService = EmergencyPlacesService();
 
-  final GeocodingService _geocodingService =
-  GeocodingService();
+  final GeocodingService _geocodingService = GeocodingService();
 
-  // ============================================================
   // EMERGENCY CONTACTS
-  // ============================================================
 
   List<Map<String, dynamic>> _contacts = [];
 
@@ -43,9 +34,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
 
   String _contactError = '';
 
-  // ============================================================
   // LOCATION
-  // ============================================================
 
   Map<String, double>? _currentCoordinates;
 
@@ -53,9 +42,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
 
   String _locationError = '';
 
-  // ============================================================
   // NEARBY PLACES
-  // ============================================================
 
   List<EmergencyPlace> _hospitals = [];
 
@@ -67,9 +54,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
 
   String _placesError = '';
 
-  // ============================================================
   // INIT
-  // ============================================================
 
   @override
   void initState() {
@@ -78,9 +63,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     _loadEmergencyContacts();
   }
 
-  // ============================================================
   // COUNTRY DETECTION
-  // ============================================================
 
   String _resolveCountry(String location) {
     final loc = location
@@ -89,9 +72,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
         .replaceAll(',', ' ')
         .replaceAll('-', ' ');
 
-    // ------------------------------------------------------------
     // INDIA
-    // ------------------------------------------------------------
 
     // Country name
     if (loc.contains('india') ||
@@ -151,9 +132,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // INDIAN CITIES
-    // ------------------------------------------------------------
 
     const indiaCities = [
       // Maharashtra
@@ -456,9 +435,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // UNITED STATES
-    // ------------------------------------------------------------
 
     const usaTerms = [
       'usa',
@@ -486,9 +463,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // CANADA
-    // ------------------------------------------------------------
 
     const canadaTerms = [
       'canada',
@@ -507,9 +482,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // UNITED KINGDOM
-    // ------------------------------------------------------------
 
     const ukTerms = [
       'uk',
@@ -532,9 +505,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // AUSTRALIA
-    // ------------------------------------------------------------
 
     const australiaTerms = [
       'australia',
@@ -553,9 +524,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // NEW ZEALAND
-    // ------------------------------------------------------------
 
     const newZealandTerms = [
       'new zealand',
@@ -571,9 +540,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // UAE
-    // ------------------------------------------------------------
 
     const uaeTerms = [
       'uae',
@@ -593,17 +560,13 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // SINGAPORE
-    // ------------------------------------------------------------
 
     if (loc.contains('singapore')) {
       return 'singapore';
     }
 
-    // ------------------------------------------------------------
     // FRANCE
-    // ------------------------------------------------------------
 
     const franceTerms = [
       'france',
@@ -621,9 +584,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // GERMANY
-    // ------------------------------------------------------------
 
     const germanyTerms = [
       'germany',
@@ -641,9 +602,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // ITALY
-    // ------------------------------------------------------------
 
     const italyTerms = [
       'italy',
@@ -660,17 +619,9 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // SPAIN
-    // ------------------------------------------------------------
 
-    const spainTerms = [
-      'spain',
-      'madrid',
-      'barcelona',
-      'seville',
-      'valencia',
-    ];
+    const spainTerms = ['spain', 'madrid', 'barcelona', 'seville', 'valencia'];
 
     for (final term in spainTerms) {
       if (loc.contains(term)) {
@@ -678,15 +629,9 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // PORTUGAL
-    // ------------------------------------------------------------
 
-    const portugalTerms = [
-      'portugal',
-      'lisbon',
-      'porto',
-    ];
+    const portugalTerms = ['portugal', 'lisbon', 'porto'];
 
     for (final term in portugalTerms) {
       if (loc.contains(term)) {
@@ -694,15 +639,9 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // GREECE
-    // ------------------------------------------------------------
 
-    const greeceTerms = [
-      'greece',
-      'athens',
-      'thessaloniki',
-    ];
+    const greeceTerms = ['greece', 'athens', 'thessaloniki'];
 
     for (final term in greeceTerms) {
       if (loc.contains(term)) {
@@ -710,9 +649,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // SWITZERLAND
-    // ------------------------------------------------------------
 
     const switzerlandTerms = [
       'switzerland',
@@ -728,9 +665,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // NETHERLANDS
-    // ------------------------------------------------------------
 
     const netherlandsTerms = [
       'netherlands',
@@ -745,9 +680,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // JAPAN
-    // ------------------------------------------------------------
 
     const japanTerms = [
       'japan',
@@ -764,9 +697,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // SOUTH KOREA
-    // ------------------------------------------------------------
 
     const southKoreaTerms = [
       'south korea',
@@ -783,9 +714,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // THAILAND
-    // ------------------------------------------------------------
 
     const thailandTerms = [
       'thailand',
@@ -801,9 +730,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // MALAYSIA
-    // ------------------------------------------------------------
 
     const malaysiaTerms = [
       'malaysia',
@@ -819,9 +746,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // INDONESIA
-    // ------------------------------------------------------------
 
     const indonesiaTerms = [
       'indonesia',
@@ -838,16 +763,12 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       }
     }
 
-    // ------------------------------------------------------------
     // FALLBACK
-    // ------------------------------------------------------------
 
     return 'fallback';
   }
 
-  // ============================================================
   // LOAD EMERGENCY NUMBERS
-  // ============================================================
 
   Future<void> _loadEmergencyContacts() async {
     setState(() {
@@ -860,32 +781,23 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
         'assets/data/emergency_data.json',
       );
 
-      final jsonData =
-      json.decode(rawJson) as Map<String, dynamic>;
+      final jsonData = json.decode(rawJson) as Map<String, dynamic>;
 
-      final countryKey =
-      _resolveCountry(widget.location);
+      final countryKey = _resolveCountry(widget.location);
 
-      final selectedData =
-          jsonData[countryKey] ??
-              jsonData['fallback'] ??
-              [];
+      final selectedData = jsonData[countryKey] ?? jsonData['fallback'] ?? [];
 
       setState(() {
-        _resolvedCountry =
-            _formatCountryName(countryKey);
+        _resolvedCountry = _formatCountryName(countryKey);
 
-        _contacts =
-        List<Map<String, dynamic>>.from(
-          selectedData,
-        );
+        _contacts = List<Map<String, dynamic>>.from(selectedData);
 
         _isLoadingContacts = false;
       });
     } catch (e) {
       setState(() {
         _contactError =
-        'Could not load emergency numbers.\n'
+            'Could not load emergency numbers.\n'
             'Please try again.';
 
         _isLoadingContacts = false;
@@ -900,17 +812,11 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
 
     return country
         .split('_')
-        .map(
-          (word) =>
-      word[0].toUpperCase() +
-          word.substring(1),
-    )
+        .map((word) => word[0].toUpperCase() + word.substring(1))
         .join(' ');
   }
 
-  // ============================================================
   // FIND NEARBY EMERGENCY PLACES
-  // ============================================================
 
   Future<void> _findNearbyEmergencyPlaces() async {
     setState(() {
@@ -921,8 +827,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     });
 
     try {
-      final coordinates =
-      await _geocodingService.getCoordinates(
+      final coordinates = await _geocodingService.getCoordinates(
         widget.location,
       );
 
@@ -932,7 +837,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
           _isLoadingPlaces = false;
 
           _locationError =
-          'Could not find the location: '
+              'Could not find the location: '
               '${widget.location}';
         });
 
@@ -975,22 +880,18 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
         _isLoadingPlaces = false;
 
         _placesError =
-        'Could not find nearby emergency facilities.\n'
+            'Could not find nearby emergency facilities.\n'
             'Please check your internet connection and try again.';
       });
     }
   }
 
-  // ============================================================
   // PHONE CALL
-  // ============================================================
 
   Future<void> _makeCall(String number) async {
-    final cleanedNumber =
-    number.replaceAll(RegExp(r'[^0-9+]'), '');
+    final cleanedNumber = number.replaceAll(RegExp(r'[^0-9+]'), '');
 
-    final Uri url =
-    Uri.parse('tel:$cleanedNumber');
+    final Uri url = Uri.parse('tel:$cleanedNumber');
 
     try {
       final launched = await launchUrl(
@@ -1001,9 +902,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       if (!launched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Could not open dialer for $number',
-            ),
+            content: Text('Could not open dialer for $number'),
             backgroundColor: Colors.red,
           ),
         );
@@ -1012,9 +911,7 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Could not open dialer for $number',
-            ),
+            content: Text('Could not open dialer for $number'),
             backgroundColor: Colors.red,
           ),
         );
@@ -1022,37 +919,27 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     }
   }
 
-  // ============================================================
   // OPEN NAVIGATION
-  // ============================================================
 
-  Future<void> _navigateToPlace(
-      EmergencyPlace place,
-      ) async {
+  Future<void> _navigateToPlace(EmergencyPlace place) async {
     if (_currentCoordinates == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Location is not available.',
-            ),
-          ),
+          const SnackBar(content: Text('Location is not available.')),
         );
       }
       return;
     }
 
-    final latitude =
-    _currentCoordinates!['lat']!;
+    final latitude = _currentCoordinates!['lat']!;
 
-    final longitude =
-    _currentCoordinates!['lon']!;
+    final longitude = _currentCoordinates!['lon']!;
 
     // Try Google Maps app directly.
     final Uri googleMapsAppUrl = Uri.parse(
       'google.navigation:q='
-          '${place.latitude},${place.longitude}'
-          '&mode=d',
+      '${place.latitude},${place.longitude}'
+      '&mode=d',
     );
 
     try {
@@ -1071,9 +958,9 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     // Fallback to Google Maps web URL.
     final Uri googleMapsWebUrl = Uri.parse(
       'https://www.google.com/maps/dir/?api=1'
-          '&origin=$latitude,$longitude'
-          '&destination=${place.latitude},${place.longitude}'
-          '&travelmode=driving',
+      '&origin=$latitude,$longitude'
+      '&destination=${place.latitude},${place.longitude}'
+      '&travelmode=driving',
     );
 
     try {
@@ -1094,20 +981,13 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not open Google Maps.',
-            ),
-          ),
+          const SnackBar(content: Text('Could not open Google Maps.')),
         );
       }
     }
   }
 
-  // ============================================================
-  // ============================================================
   // REDESIGNED EMERGENCY UI (COASTAL BLUE & NAVY THEME)
-  // ============================================================
 
   @override
   Widget build(BuildContext context) {
@@ -1156,7 +1036,11 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppTheme.borderBlueGrey),
         boxShadow: const [
-          BoxShadow(color: Color(0x040F172A), blurRadius: 6, offset: Offset(0, 2)),
+          BoxShadow(
+            color: Color(0x040F172A),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
         ],
       ),
       child: Row(
@@ -1167,7 +1051,11 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
               color: const Color(0xFFDC2626).withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.public_rounded, color: Color(0xFFDC2626), size: 18),
+            child: const Icon(
+              Icons.public_rounded,
+              color: Color(0xFFDC2626),
+              size: 18,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1235,7 +1123,8 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
     if (lowerTitle.contains('police')) {
       icon = Icons.local_police_rounded;
       iconColor = const Color(0xFF0284C7);
-    } else if (lowerTitle.contains('ambulance') || lowerTitle.contains('medical')) {
+    } else if (lowerTitle.contains('ambulance') ||
+        lowerTitle.contains('medical')) {
       icon = Icons.local_hospital_rounded;
       iconColor = AppTheme.coastalBlueDark;
     } else if (lowerTitle.contains('fire')) {
@@ -1250,7 +1139,11 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.borderBlueGrey),
         boxShadow: const [
-          BoxShadow(color: Color(0x040F172A), blurRadius: 6, offset: Offset(0, 1)),
+          BoxShadow(
+            color: Color(0x040F172A),
+            blurRadius: 6,
+            offset: Offset(0, 1),
+          ),
         ],
       ),
       child: ListTile(
@@ -1293,7 +1186,10 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
           ),
           onPressed: number.isNotEmpty ? () => _makeCall(number) : null,
           icon: const Icon(Icons.call_rounded, size: 16),
-          label: const Text('Call', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          label: const Text(
+            'Call',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
         ),
       ),
     );
@@ -1329,19 +1225,27 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
                 ),
                 elevation: 0,
               ),
-              onPressed: _isLoadingLocation || _isLoadingPlaces ? null : _findNearbyEmergencyPlaces,
+              onPressed: _isLoadingLocation || _isLoadingPlaces
+                  ? null
+                  : _findNearbyEmergencyPlaces,
               icon: _isLoadingLocation || _isLoadingPlaces
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
                   : const Icon(Icons.near_me_rounded, size: 18),
               label: Text(
                 _isLoadingLocation || _isLoadingPlaces
                     ? 'Finding Nearby Facilities...'
                     : 'Locate Nearby Hospitals & Police',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),
@@ -1358,10 +1262,18 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
             ),
           ),
         if (_locationError.isNotEmpty)
-          _buildErrorCard(message: _locationError, onRetry: _findNearbyEmergencyPlaces),
+          _buildErrorCard(
+            message: _locationError,
+            onRetry: _findNearbyEmergencyPlaces,
+          ),
         if (_placesError.isNotEmpty)
-          _buildErrorCard(message: _placesError, onRetry: _findNearbyEmergencyPlaces),
-        if (!_isLoadingPlaces && _placesError.isEmpty && _currentCoordinates != null) ...[
+          _buildErrorCard(
+            message: _placesError,
+            onRetry: _findNearbyEmergencyPlaces,
+          ),
+        if (!_isLoadingPlaces &&
+            _placesError.isEmpty &&
+            _currentCoordinates != null) ...[
           _buildFacilityCategory(
             title: 'Nearby Hospitals',
             icon: Icons.local_hospital_rounded,
@@ -1404,7 +1316,13 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
           children: [
             Icon(icon, color: iconColor, size: 22),
             const SizedBox(width: 10),
-            Text('No ${title.toLowerCase()} found nearby.', style: const TextStyle(fontSize: 13, color: AppTheme.textSlateSecondary)),
+            Text(
+              'No ${title.toLowerCase()} found nearby.',
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppTheme.textSlateSecondary,
+              ),
+            ),
           ],
         ),
       );
@@ -1449,7 +1367,11 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.borderBlueGrey),
         boxShadow: const [
-          BoxShadow(color: Color(0x040F172A), blurRadius: 6, offset: Offset(0, 1)),
+          BoxShadow(
+            color: Color(0x040F172A),
+            blurRadius: 6,
+            offset: Offset(0, 1),
+          ),
         ],
       ),
       child: Padding(
@@ -1485,11 +1407,17 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
                       const SizedBox(height: 3),
                       Text(
                         place.address,
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                        style: TextStyle(
+                          color: Colors.grey.shade600,
+                          fontSize: 12,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: iconColor.withValues(alpha: 0.10),
                           borderRadius: BorderRadius.circular(6),
@@ -1517,9 +1445,14 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.coastalBlue,
                       side: const BorderSide(color: AppTheme.coastalBlue),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       visualDensity: VisualDensity.compact,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                     onPressed: () => _makeCall(place.phone!),
                     icon: const Icon(Icons.call_rounded, size: 14),
@@ -1530,9 +1463,14 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.coastalBlue,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
                     visualDensity: VisualDensity.compact,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     elevation: 0,
                   ),
                   onPressed: () => _navigateToPlace(place),
@@ -1561,12 +1499,23 @@ class _EmergencyDirectoryState extends State<EmergencyDirectory> {
       ),
       child: Column(
         children: [
-          Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, fontSize: 13)),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.black54, fontSize: 13),
+          ),
           const SizedBox(height: 10),
           TextButton.icon(
             onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded, size: 16, color: AppTheme.coastalBlue),
-            label: const Text('Retry', style: TextStyle(color: AppTheme.coastalBlue)),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              size: 16,
+              color: AppTheme.coastalBlue,
+            ),
+            label: const Text(
+              'Retry',
+              style: TextStyle(color: AppTheme.coastalBlue),
+            ),
           ),
         ],
       ),

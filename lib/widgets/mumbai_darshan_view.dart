@@ -163,7 +163,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Hero Banner ──
+              // Hero Banner
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
@@ -251,7 +251,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
 
               const SizedBox(height: 16),
 
-              // ── Timing & Transport Info ──
+              // Timing & Transport Info
               Row(
                 children: [
                   Expanded(
@@ -278,7 +278,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
 
               const SizedBox(height: 10),
 
-              // ── Pricing & Cancellation ──
+              // Pricing & Cancellation
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -390,7 +390,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
 
               const SizedBox(height: 16),
 
-              // ── Boarding Points ──
+              // Boarding Points
               if (boardingPoints.isNotEmpty) ...[
                 const Text(
                   "Boarding Points & Routes",
@@ -446,7 +446,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
                 const SizedBox(height: 12),
               ],
 
-              // ── Itinerary Timeline Header & Filters ──
+              // Itinerary Timeline Header & Filters
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -478,7 +478,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
 
               const SizedBox(height: 12),
 
-              // ── Timeline Cards ──
+              // Timeline Cards
               if (filteredStops.isEmpty)
                 Container(
                   padding: const EdgeInsets.all(24),
@@ -690,7 +690,7 @@ class _MumbaiDarshanViewState extends State<MumbaiDarshanView> {
 
               const SizedBox(height: 20),
 
-              // ── Footer: Tappable Info Link & Book Tickets Button ──
+              // Footer: Tappable Info Link & Book Tickets Button
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),

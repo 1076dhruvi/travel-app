@@ -8,10 +8,7 @@ import '../widgets/note_item.dart';
 class NotesScreen extends StatefulWidget {
   final int tripId;
 
-  const NotesScreen({
-    super.key,
-    required this.tripId,
-  });
+  const NotesScreen({super.key, required this.tripId});
 
   @override
   State<NotesScreen> createState() => _NotesScreenState();
@@ -70,10 +67,15 @@ class _NotesScreenState extends State<NotesScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
               title: Text(
                 note == null ? "Add Travel Note" : "Edit Note",
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
               ),
               content: SingleChildScrollView(
                 child: Column(
@@ -123,7 +125,9 @@ class _NotesScreenState extends State<NotesScreen> {
                               color: color,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: isSel ? Colors.black87 : Colors.transparent,
+                                color: isSel
+                                    ? Colors.black87
+                                    : Colors.transparent,
                                 width: 2.5,
                               ),
                               boxShadow: const [
@@ -135,7 +139,11 @@ class _NotesScreenState extends State<NotesScreen> {
                               ],
                             ),
                             child: isSel
-                                ? const Icon(Icons.check, size: 16, color: Colors.white)
+                                ? const Icon(
+                                    Icons.check,
+                                    size: 16,
+                                    color: Colors.white,
+                                  )
                                 : null,
                           ),
                         );
@@ -148,7 +156,10 @@ class _NotesScreenState extends State<NotesScreen> {
                       activeTrackColor: AppTheme.coastalBlueLight,
                       title: const Text(
                         "Set Travel Reminder",
-                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
                       ),
                       value: reminderEnabled,
                       onChanged: (value) {
@@ -183,12 +194,16 @@ class _NotesScreenState extends State<NotesScreen> {
                                 reminderDateTime == null
                                     ? "Select date"
                                     : "${reminderDateTime!.day.toString().padLeft(2, '0')}/${reminderDateTime!.month.toString().padLeft(2, '0')}/${reminderDateTime!.year}",
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                               onTap: () async {
                                 final selectedDate = await showDatePicker(
                                   context: context,
-                                  initialDate: reminderDateTime ?? DateTime.now(),
+                                  initialDate:
+                                      reminderDateTime ?? DateTime.now(),
                                   firstDate: DateTime.now(),
                                   lastDate: DateTime(2100),
                                 );
@@ -219,7 +234,10 @@ class _NotesScreenState extends State<NotesScreen> {
                                 reminderDateTime == null
                                     ? "Select time"
                                     : "${reminderDateTime!.hour.toString().padLeft(2, '0')}:${reminderDateTime!.minute.toString().padLeft(2, '0')}",
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                               onTap: () async {
                                 final selectedTime = await showTimePicker(
@@ -234,7 +252,8 @@ class _NotesScreenState extends State<NotesScreen> {
 
                                 if (selectedTime != null) {
                                   setDialogState(() {
-                                    final baseDate = reminderDateTime ?? DateTime.now();
+                                    final baseDate =
+                                        reminderDateTime ?? DateTime.now();
                                     reminderDateTime = DateTime(
                                       baseDate.year,
                                       baseDate.month,
@@ -262,7 +281,9 @@ class _NotesScreenState extends State<NotesScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.coastalBlue,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                   onPressed: () async {
                     if (titleController.text.trim().isEmpty ||
@@ -272,7 +293,9 @@ class _NotesScreenState extends State<NotesScreen> {
 
                     if (reminderEnabled && reminderDateTime == null) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("Please select reminder date and time")),
+                        const SnackBar(
+                          content: Text("Please select reminder date and time"),
+                        ),
                       );
                       return;
                     }
@@ -404,7 +427,10 @@ class _NotesScreenState extends State<NotesScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.coastalBlue,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 13,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),

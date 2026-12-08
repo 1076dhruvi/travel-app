@@ -15,7 +15,6 @@ class Trip {
     this.coverImage,
   });
 
-
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -26,7 +25,6 @@ class Trip {
       'cover_image': coverImage,
     };
   }
-
 
   factory Trip.fromMap(Map<String, dynamic> map) {
     return Trip(

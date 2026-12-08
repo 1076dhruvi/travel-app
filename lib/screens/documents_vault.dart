@@ -8,9 +8,7 @@ import '../services/database_service.dart';
 import '../services/encryption_service.dart';
 import '../theme/app_theme.dart';
 
-// ─────────────────────────────────────────────────────────────
 // 🔐 DOCUMENTS VAULT SCREEN (COASTAL BLUE REDESIGN)
-// ─────────────────────────────────────────────────────────────
 
 class DocumentsVault extends StatefulWidget {
   final int tripId;
@@ -142,10 +140,8 @@ class _DocumentsVaultState extends State<DocumentsVault> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => ImageViewerScreen(
-              filePath: tempPath,
-              title: doc.originalName,
-            ),
+            builder: (context) =>
+                ImageViewerScreen(filePath: tempPath, title: doc.originalName),
           ),
         );
       }
@@ -167,7 +163,9 @@ class _DocumentsVaultState extends State<DocumentsVault> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text("Delete Document"),
-        content: Text("Permanently delete '${doc.originalName}'? This action cannot be undone."),
+        content: Text(
+          "Permanently delete '${doc.originalName}'? This action cannot be undone.",
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -240,10 +238,13 @@ class _DocumentsVaultState extends State<DocumentsVault> {
             )
           : Column(
               children: [
-                // ── Vault Encryption Status Header ────────────────
+                // Vault Encryption Status Header
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
                   decoration: const BoxDecoration(
                     color: Colors.white,
                     border: Border(
@@ -255,7 +256,9 @@ class _DocumentsVaultState extends State<DocumentsVault> {
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0F766E).withValues(alpha: 0.12),
+                          color: const Color(
+                            0xFF0F766E,
+                          ).withValues(alpha: 0.12),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
@@ -292,7 +295,7 @@ class _DocumentsVaultState extends State<DocumentsVault> {
                   ),
                 ),
 
-                // ── Documents List or Empty State ─────────────────
+                // Documents List or Empty State
                 Expanded(
                   child: _documents.isEmpty
                       ? _buildEmptyState()
@@ -356,7 +359,10 @@ class _DocumentsVaultState extends State<DocumentsVault> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.coastalBlue,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 13,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -397,7 +403,10 @@ class _DocumentsVaultState extends State<DocumentsVault> {
             ],
           ),
           child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 8,
+            ),
             leading: Container(
               width: 44,
               height: 44,
@@ -422,7 +431,10 @@ class _DocumentsVaultState extends State<DocumentsVault> {
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF0F766E).withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(6),
@@ -430,7 +442,11 @@ class _DocumentsVaultState extends State<DocumentsVault> {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.lock_rounded, size: 10, color: Color(0xFF0F766E)),
+                        Icon(
+                          Icons.lock_rounded,
+                          size: 10,
+                          color: Color(0xFF0F766E),
+                        ),
                         SizedBox(width: 3),
                         Text(
                           "Encrypted",
@@ -446,7 +462,10 @@ class _DocumentsVaultState extends State<DocumentsVault> {
                   const SizedBox(width: 8),
                   Text(
                     _formatDate(doc.uploadedAt),
-                    style: const TextStyle(color: AppTheme.textCoastalMuted, fontSize: 11),
+                    style: const TextStyle(
+                      color: AppTheme.textCoastalMuted,
+                      fontSize: 11,
+                    ),
                   ),
                 ],
               ),
@@ -455,12 +474,20 @@ class _DocumentsVaultState extends State<DocumentsVault> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  icon: const Icon(Icons.visibility_outlined, color: AppTheme.coastalBlue, size: 22),
+                  icon: const Icon(
+                    Icons.visibility_outlined,
+                    color: AppTheme.coastalBlue,
+                    size: 22,
+                  ),
                   tooltip: "View Document",
                   onPressed: () => _viewDocument(doc),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 22),
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Colors.redAccent,
+                    size: 22,
+                  ),
                   tooltip: "Delete Document",
                   onPressed: () => _deleteDocument(doc),
                 ),
@@ -473,9 +500,7 @@ class _DocumentsVaultState extends State<DocumentsVault> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────
 // 📄 PDF VIEWER SCREEN
-// ─────────────────────────────────────────────────────────────
 
 class PdfViewerScreen extends StatefulWidget {
   final String filePath;
@@ -498,7 +523,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
       appBar: AppBar(
         backgroundColor: AppTheme.coastalNavyDark,
         title: Text(
-          _isReady ? "Page $_currentPage / $_totalPages" : "Loading Document...",
+          _isReady
+              ? "Page $_currentPage / $_totalPages"
+              : "Loading Document...",
           style: const TextStyle(fontSize: 16),
         ),
       ),
@@ -524,9 +551,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────
 // 🖼️ IMAGE VIEWER SCREEN
-// ─────────────────────────────────────────────────────────────
 
 class ImageViewerScreen extends StatelessWidget {
   final String filePath;
@@ -561,9 +586,16 @@ class ImageViewerScreen extends StatelessWidget {
             errorBuilder: (context, error, stack) => const Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.broken_image_rounded, color: Colors.white54, size: 70),
+                Icon(
+                  Icons.broken_image_rounded,
+                  color: Colors.white54,
+                  size: 70,
+                ),
                 SizedBox(height: 12),
-                Text("Could not load image", style: TextStyle(color: Colors.white54)),
+                Text(
+                  "Could not load image",
+                  style: TextStyle(color: Colors.white54),
+                ),
               ],
             ),
           ),

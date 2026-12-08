@@ -4,10 +4,8 @@ import 'package:trip_dashboard/main.dart';
 
 void main() {
   testWidgets('App loads test', (WidgetTester tester) async {
-
     await tester.pumpWidget(const TripDashboardApp());
 
     expect(find.text('My Trips'), findsOneWidget);
-
   });
 }

@@ -30,10 +30,12 @@ class StartPoint {
   factory StartPoint.fromMap(Map<String, dynamic> map) {
     return StartPoint(
       name: map['name']?.toString() ?? 'Start Point',
-      latitude: (map['lat'] as num?)?.toDouble() ??
+      latitude:
+          (map['lat'] as num?)?.toDouble() ??
           (map['latitude'] as num?)?.toDouble() ??
           0.0,
-      longitude: (map['lng'] as num?)?.toDouble() ??
+      longitude:
+          (map['lng'] as num?)?.toDouble() ??
           (map['lon'] as num?)?.toDouble() ??
           (map['longitude'] as num?)?.toDouble() ??
           0.0,
@@ -155,10 +157,7 @@ class TransportOption {
     if (map['polyline'] != null && map['polyline'] is List) {
       for (var pt in map['polyline']) {
         if (pt is List && pt.length >= 2) {
-          decoded.add([
-            (pt[0] as num).toDouble(),
-            (pt[1] as num).toDouble(),
-          ]);
+          decoded.add([(pt[0] as num).toDouble(), (pt[1] as num).toDouble()]);
         }
       }
     }
@@ -297,7 +296,9 @@ class ItineraryLeg {
     if (map['options'] != null && map['options'] is List) {
       for (var opt in map['options']) {
         if (opt is Map) {
-          loadedOptions.add(TransportOption.fromMap(Map<String, dynamic>.from(opt)));
+          loadedOptions.add(
+            TransportOption.fromMap(Map<String, dynamic>.from(opt)),
+          );
         }
       }
     }
@@ -389,15 +390,18 @@ class ItineraryPlace {
 
     return ItineraryPlace(
       name: map['name'] ?? '',
-      latitude: (map['latitude'] as num?)?.toDouble() ??
+      latitude:
+          (map['latitude'] as num?)?.toDouble() ??
           (map['lat'] as num?)?.toDouble() ??
           0.0,
-      longitude: (map['longitude'] as num?)?.toDouble() ??
+      longitude:
+          (map['longitude'] as num?)?.toDouble() ??
           (map['lon'] as num?)?.toDouble() ??
           (map['lng'] as num?)?.toDouble() ??
           0.0,
       day: map['day']?.toString() ?? 'Day 1',
-      dayNumber: (map['dayNumber'] as num?)?.toInt() ??
+      dayNumber:
+          (map['dayNumber'] as num?)?.toInt() ??
           (map['day'] is int ? map['day'] as int : 1),
       stopNumber: (map['stopNumber'] as num?)?.toInt() ?? 1,
       time: arrTime,
