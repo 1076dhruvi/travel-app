@@ -1,9 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 
 class GeocodingService {
   static const String apiKey = "70101d58fc2d4441a91d29558f9157bb";
+  static const Duration _nominatimCacheDuration = Duration(minutes: 5);
+  static final Map<String, _NominatimSearchCache> _nominatimCache = {};
+  static final Map<String, Future<List<Map<String, dynamic>>>>
+  _nominatimRequests = {};
+  static Future<void> _nominatimRequestQueue = Future<void>.value();
+  static DateTime? _lastNominatimRequestAt;
+
   final http.Client? _client;
 
   GeocodingService({http.Client? client}) : _client = client;
@@ -12,109 +21,260 @@ class GeocodingService {
     String query, {
     String destination = '',
   }) async {
-    if (query.trim().isEmpty) return [];
+    final trimmedQuery = query.trim();
+    if (trimmedQuery.isEmpty) return [];
 
-    final response =
-        await (_client?.post(
-                  Uri.parse(
-                    '${AppConfig.apiBaseUrl}/places/start-point-autocomplete',
-                  ),
-                  headers: {'Content-Type': 'application/json'},
-                  body: jsonEncode({
-                    'input': query.trim(),
-                    'destination': destination,
-                  }),
-                ) ??
-                http.post(
-                  Uri.parse(
-                    '${AppConfig.apiBaseUrl}/places/start-point-autocomplete',
-                  ),
-                  headers: {'Content-Type': 'application/json'},
-                  body: jsonEncode({
-                    'input': query.trim(),
-                    'destination': destination,
-                  }),
-                ))
-            .timeout(const Duration(seconds: 8));
-
-    final data = jsonDecode(response.body);
-    if (response.statusCode != 200 || data['success'] != true) {
-      throw Exception(
-        data['error']?.toString() ??
-            'Starting-point search failed (${response.statusCode}).',
+    try {
+      final url = Uri.parse(
+        '${AppConfig.apiBaseUrl}/places/start-point-autocomplete',
+      );
+      final response =
+          await (_client?.post(
+                    url,
+                    headers: {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'input': trimmedQuery,
+                      'destination': destination,
+                    }),
+                  ) ??
+                  http.post(
+                    url,
+                    headers: {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'input': trimmedQuery,
+                      'destination': destination,
+                    }),
+                  ))
+              .timeout(const Duration(seconds: 8));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode == 200 &&
+          decoded is Map &&
+          decoded['success'] == true) {
+        final predictions = decoded['predictions'] as List? ?? [];
+        final validPredictions = <Map<String, dynamic>>[];
+        for (final item in predictions.whereType<Map>()) {
+          final prediction = Map<String, dynamic>.from(item);
+          final lat = _parseCoordinate(prediction['lat'], -90, 90);
+          final lon = _parseCoordinate(prediction['lon'], -180, 180);
+          if (lat == null || lon == null) continue;
+          prediction['lat'] = lat;
+          prediction['lon'] = lon;
+          validPredictions.add(prediction);
+        }
+        if (validPredictions.isNotEmpty) return validPredictions;
+      } else {
+        debugPrint(
+          'Starting-point provider returned ${response.statusCode}; trying Nominatim.',
+        );
+      }
+    } catch (error) {
+      debugPrint(
+        'Starting-point provider unavailable; trying Nominatim: $error',
       );
     }
 
-    final predictions = data['predictions'] as List? ?? [];
-    return predictions
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .where((item) {
-          final lat = item['lat'];
-          final lon = item['lon'];
-          return lat is num &&
-              lon is num &&
-              lat.toDouble().isFinite &&
-              lon.toDouble().isFinite;
-        })
-        .toList();
+    final nominatimQuery =
+        destination.trim().isEmpty ||
+            trimmedQuery.toLowerCase().contains(
+              destination.trim().toLowerCase(),
+            )
+        ? trimmedQuery
+        : '$trimmedQuery, ${destination.trim()}';
+    return searchPlacesNominatim(nominatimQuery);
   }
 
   Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
-    if (query.trim().isEmpty) {
-      return [];
-    }
+    final trimmedQuery = query.trim();
+    if (trimmedQuery.isEmpty) return [];
 
-    final encodedQuery = Uri.encodeQueryComponent(query.trim());
-
+    final encodedQuery = Uri.encodeQueryComponent(trimmedQuery);
     final url = Uri.parse(
       "https://api.geoapify.com/v1/geocode/autocomplete"
-      "?text=$encodedQuery"
-      "&limit=10"
-      "&apiKey=$apiKey",
+      "?text=$encodedQuery&limit=10&apiKey=$apiKey",
     );
 
     try {
-      final response = await http.get(url);
+      final response = await (_client?.get(url) ?? http.get(url)).timeout(
+        const Duration(seconds: 6),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final features = data is Map ? data["features"] as List? ?? [] : [];
+        final results = <Map<String, dynamic>>[];
 
+        for (final feature in features.whereType<Map>()) {
+          final properties = feature["properties"];
+          if (properties is! Map) continue;
+          final lat = _parseCoordinate(properties["lat"], -90, 90);
+          final lon = _parseCoordinate(properties["lon"], -180, 180);
+          if (lat == null || lon == null) continue;
+          final cleanName = _createCleanName(
+            Map<String, dynamic>.from(properties),
+          );
+          if (cleanName.isEmpty) continue;
+          results.add({"name": cleanName, "lat": lat, "lon": lon});
+        }
+        if (results.isNotEmpty) return results;
+      } else {
+        debugPrint('Geoapify search returned ${response.statusCode}.');
+      }
+    } catch (error) {
+      debugPrint('Geoapify search unavailable; trying Nominatim: $error');
+    }
+
+    return searchPlacesNominatim(trimmedQuery);
+  }
+
+  Future<List<Map<String, dynamic>>> searchPlacesNominatim(
+    String query, {
+    int limit = 6,
+  }) async {
+    final trimmedQuery = query.trim();
+    if (trimmedQuery.isEmpty) return [];
+    final safeLimit = limit < 1 ? 1 : (limit > 10 ? 10 : limit);
+    final cacheKey = '${trimmedQuery.toLowerCase()}|$safeLimit';
+    final cached = _nominatimCache[cacheKey];
+    if (cached != null &&
+        DateTime.now().difference(cached.savedAt) < _nominatimCacheDuration) {
+      return _copyPlaces(cached.places);
+    }
+
+    final pending = _nominatimRequests[cacheKey];
+    if (pending != null) return _copyPlaces(await pending);
+
+    final request = _fetchNominatimPlaces(trimmedQuery, safeLimit);
+    _nominatimRequests[cacheKey] = request;
+    try {
+      final places = await request;
+      if (places.isNotEmpty) {
+        _nominatimCache[cacheKey] = _NominatimSearchCache(
+          savedAt: DateTime.now(),
+          places: places,
+        );
+      }
+      return _copyPlaces(places);
+    } finally {
+      if (identical(_nominatimRequests[cacheKey], request)) {
+        _nominatimRequests.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchNominatimPlaces(
+    String query,
+    int limit,
+  ) async {
+    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+      'q': query,
+      'format': 'jsonv2',
+      'addressdetails': '1',
+      'namedetails': '1',
+      'limit': '$limit',
+    });
+
+    try {
+      final response = await _getNominatim(uri);
       if (response.statusCode != 200) {
-        print("Geoapify search error: ${response.statusCode}");
-        print(response.body);
+        debugPrint('Nominatim search returned ${response.statusCode}.');
         return [];
       }
 
-      final data = jsonDecode(response.body);
-      final features = data["features"] as List? ?? [];
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return [];
+      final results = <Map<String, dynamic>>[];
 
-      final List<Map<String, dynamic>> results = [];
+      for (final item in decoded.whereType<Map>()) {
+        final place = Map<String, dynamic>.from(item);
+        final latitude = _parseCoordinate(place['lat'], -90, 90);
+        final longitude = _parseCoordinate(place['lon'], -180, 180);
+        if (latitude == null || longitude == null) continue;
 
-      for (final feature in features) {
-        final properties = feature["properties"];
-
-        if (properties == null) continue;
-
-        final lat = properties["lat"];
-        final lon = properties["lon"];
-
-        if (lat == null || lon == null) continue;
-
-        final cleanName = _createCleanName(properties);
-
-        if (cleanName.isEmpty) continue;
+        final displayName = place['display_name']?.toString().trim() ?? '';
+        final namedetails = place['namedetails'];
+        final name = place['name']?.toString().trim().isNotEmpty == true
+            ? place['name'].toString().trim()
+            : namedetails is Map &&
+                  namedetails['name']?.toString().trim().isNotEmpty == true
+            ? namedetails['name'].toString().trim()
+            : (displayName.isEmpty ? '' : displayName.split(',').first.trim());
+        if (name.isEmpty) continue;
+        final secondaryText = displayName.startsWith(name)
+            ? displayName
+                  .substring(name.length)
+                  .replaceFirst(RegExp(r'^,\s*'), '')
+            : displayName;
+        final osmId =
+            place['osm_id']?.toString() ?? place['place_id']?.toString();
+        final osmType = place['osm_type']?.toString() ?? 'place';
 
         results.add({
-          "name": cleanName,
-          "lat": double.tryParse(lat.toString()),
-          "lon": double.tryParse(lon.toString()),
+          'placeId': osmId == null ? '' : 'nominatim:$osmType:$osmId',
+          'primaryText': name,
+          'secondaryText': secondaryText,
+          'fullText': displayName.isEmpty ? name : displayName,
+          'name': displayName.isEmpty ? name : displayName,
+          'lat': latitude,
+          'lon': longitude,
         });
       }
 
       return results;
-    } catch (e) {
-      print("Geoapify search exception: $e");
+    } catch (error) {
+      debugPrint('Nominatim search failed: $error');
       return [];
     }
   }
+
+  Future<http.Response> _getNominatim(Uri uri) {
+    final completer = Completer<http.Response>();
+    _nominatimRequestQueue = _nominatimRequestQueue.then((_) async {
+      final lastRequestAt = _lastNominatimRequestAt;
+      if (lastRequestAt != null) {
+        final remaining =
+            const Duration(seconds: 1) -
+            DateTime.now().difference(lastRequestAt);
+        if (remaining > Duration.zero) await Future<void>.delayed(remaining);
+      }
+      _lastNominatimRequestAt = DateTime.now();
+
+      try {
+        final headers = {
+          'User-Agent':
+              'SmartTravelCompanion/1.0 (https://github.com/1076dhruvi/travel-app)',
+          'Accept': 'application/json',
+        };
+        final response =
+            await (_client?.get(uri, headers: headers) ??
+                    http.get(uri, headers: headers))
+                .timeout(const Duration(seconds: 8));
+        completer.complete(response);
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
+
+  static double? _parseCoordinate(
+    dynamic value,
+    double minimum,
+    double maximum,
+  ) {
+    final coordinate = value is num
+        ? value.toDouble()
+        : double.tryParse('$value');
+    if (coordinate == null ||
+        !coordinate.isFinite ||
+        coordinate < minimum ||
+        coordinate > maximum) {
+      return null;
+    }
+    return coordinate;
+  }
+
+  static List<Map<String, dynamic>> _copyPlaces(
+    List<Map<String, dynamic>> places,
+  ) => places.map((place) => Map<String, dynamic>.from(place)).toList();
 
   String _createCleanName(Map<String, dynamic> properties) {
     final name = properties["name"]?.toString().trim() ?? "";
@@ -151,7 +311,9 @@ class GeocodingService {
 
   // Used across the app for fallback coordinates lookup
   Future<Map<String, double>?> getCoordinates(String location) async {
-    final encodedLocation = Uri.encodeQueryComponent(location);
+    final trimmedLocation = location.trim();
+    if (trimmedLocation.isEmpty) return null;
+    final encodedLocation = Uri.encodeQueryComponent(trimmedLocation);
 
     final url = Uri.parse(
       "https://api.geoapify.com/v1/geocode/search"
@@ -161,68 +323,44 @@ class GeocodingService {
     );
 
     try {
-      final response = await http.get(url);
+      final response = await (_client?.get(url) ?? http.get(url)).timeout(
+        const Duration(seconds: 6),
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final features = data["features"] as List? ?? [];
+        final features = data is Map ? data["features"] as List? ?? [] : [];
 
-        if (features.isNotEmpty) {
-          final properties = features[0]["properties"];
-
-          return {
-            "lat": double.parse(properties["lat"].toString()),
-            "lon": double.parse(properties["lon"].toString()),
-          };
-        }
-      }
-
-      // Fallback: OpenStreetMap Nominatim (Free, worldwide, zero API key)
-      final nominatimUrl = Uri.parse(
-        "https://nominatim.openstreetmap.org/search?q=$encodedLocation&format=json&limit=1",
-      );
-      final nomRes = await http
-          .get(nominatimUrl, headers: {'User-Agent': 'TravelCompanionApp/1.0'})
-          .timeout(const Duration(seconds: 4));
-
-      if (nomRes.statusCode == 200) {
-        final nomData = jsonDecode(nomRes.body);
-        if (nomData is List && nomData.isNotEmpty) {
-          final item = nomData[0];
-          return {
-            "lat": double.parse(item["lat"].toString()),
-            "lon": double.parse(item["lon"].toString()),
-          };
-        }
-      }
-
-      return null;
-    } catch (e) {
-      // Secondary attempt with Nominatim if Geoapify threw network exception
-      try {
-        final nominatimUrl = Uri.parse(
-          "https://nominatim.openstreetmap.org/search?q=$encodedLocation&format=json&limit=1",
-        );
-        final nomRes = await http
-            .get(
-              nominatimUrl,
-              headers: {'User-Agent': 'TravelCompanionApp/1.0'},
-            )
-            .timeout(const Duration(seconds: 4));
-
-        if (nomRes.statusCode == 200) {
-          final nomData = jsonDecode(nomRes.body);
-          if (nomData is List && nomData.isNotEmpty) {
-            final item = nomData[0];
-            return {
-              "lat": double.parse(item["lat"].toString()),
-              "lon": double.parse(item["lon"].toString()),
-            };
+        for (final feature in features.whereType<Map>()) {
+          final properties = feature["properties"];
+          if (properties is! Map) continue;
+          final lat = _parseCoordinate(properties["lat"], -90, 90);
+          final lon = _parseCoordinate(properties["lon"], -180, 180);
+          if (lat != null && lon != null) {
+            return {"lat": lat, "lon": lon};
           }
         }
-      } catch (_) {}
-
-      return null;
+      } else {
+        debugPrint(
+          'Geoapify coordinate search returned ${response.statusCode}.',
+        );
+      }
+    } catch (error) {
+      debugPrint('Geoapify coordinate search unavailable: $error');
     }
+
+    final places = await searchPlacesNominatim(trimmedLocation, limit: 1);
+    if (places.isEmpty) return null;
+    return {
+      'lat': places.first['lat'] as double,
+      'lon': places.first['lon'] as double,
+    };
   }
+}
+
+class _NominatimSearchCache {
+  const _NominatimSearchCache({required this.savedAt, required this.places});
+
+  final DateTime savedAt;
+  final List<Map<String, dynamic>> places;
 }

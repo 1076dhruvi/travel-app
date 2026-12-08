@@ -2,7 +2,20 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:http/http.dart' as http;
-import '../config/app_config.dart';
+import 'geocoding_service.dart';
+
+double? _parseCoordinate(dynamic value, double minimum, double maximum) {
+  final coordinate = value is num
+      ? value.toDouble()
+      : double.tryParse('$value');
+  if (coordinate == null ||
+      !coordinate.isFinite ||
+      coordinate < minimum ||
+      coordinate > maximum) {
+    return null;
+  }
+  return coordinate;
+}
 
 class PlacePrediction {
   final String placeId;
@@ -34,19 +47,33 @@ class PlacePrediction {
           map['structured_formatting']?['secondary_text']?.toString() ??
           '',
       fullText:
-          map['fullText']?.toString() ??
-          map['description']?.toString() ??
-          '',
-      lat: (map['lat'] as num?)?.toDouble(),
-      lon: (map['lon'] as num?)?.toDouble(),
+          map['fullText']?.toString() ?? map['description']?.toString() ?? '',
+      lat: _parseCoordinate(map['lat'], -90, 90),
+      lon: _parseCoordinate(map['lon'], -180, 180),
     );
   }
 }
 
 class GooglePlacesService {
   static final Map<String, List<PlacePrediction>> _autocompleteCache = {};
+  static final Map<String, Future<List<PlacePrediction>>>
+  _autocompleteRequests = {};
   static final Map<String, Map<String, dynamic>> _detailsCache = {};
-  static String? _cachedApiKey;
+
+  final GeocodingService _geocodingService;
+  final http.Client? _client;
+  final Future<String?> Function()? _apiKeyProvider;
+  String? _cachedApiKey;
+  bool _apiKeyLookupCompleted = false;
+  Future<String?>? _apiKeyLookup;
+
+  GooglePlacesService({
+    GeocodingService? geocodingService,
+    http.Client? client,
+    Future<String?> Function()? apiKeyProvider,
+  }) : _geocodingService = geocodingService ?? GeocodingService(),
+       _client = client,
+       _apiKeyProvider = apiKeyProvider;
 
   String get _baseUrl {
     if (kIsWeb) return 'http://localhost:3000';
@@ -60,6 +87,8 @@ class GooglePlacesService {
 
   /// Retrieves the Google API key from the environment or backend.
   Future<String?> getApiKey() async {
+    if (_apiKeyProvider != null) return _apiKeyProvider();
+
     const envKey = String.fromEnvironment(
       'GOOGLE_PLACES_API_KEY',
       defaultValue: String.fromEnvironment('GOOGLE_API_KEY'),
@@ -67,37 +96,41 @@ class GooglePlacesService {
 
     if (envKey.isNotEmpty) return envKey;
 
-    if (_cachedApiKey != null && _cachedApiKey!.isNotEmpty) {
+    if (_apiKeyLookupCompleted) {
       return _cachedApiKey;
     }
 
+    return _apiKeyLookup ??= _loadApiKey();
+  }
+
+  Future<String?> _loadApiKey() async {
     try {
-      final res = await http
-          .get(Uri.parse('$_baseUrl/api/places/key'))
-          .timeout(const Duration(seconds: 4));
+      final res =
+          await (_client?.get(Uri.parse('$_baseUrl/api/places/key')) ??
+                  http.get(Uri.parse('$_baseUrl/api/places/key')))
+              .timeout(const Duration(seconds: 4));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
 
-        if (data['apiKey'] != null &&
-            data['apiKey'].toString().isNotEmpty) {
+        if (data['apiKey'] != null && data['apiKey'].toString().isNotEmpty) {
           _cachedApiKey = data['apiKey'].toString();
-          return _cachedApiKey;
         }
       }
     } catch (e) {
       debugPrint('[Google Places API Key Error]: $e');
+    } finally {
+      _apiKeyLookupCompleted = true;
     }
 
-    return null;
+    return _cachedApiKey;
   }
 
   /// Autocomplete using Google Places API (New).
   Future<List<PlacePrediction>> getAutocomplete(
     String query, {
     String? sessionToken,
-    void Function(int status, String userMessage, String bodySnippet)?
-        onError,
+    void Function(int status, String userMessage, String bodySnippet)? onError,
   }) async {
     final cleanQuery = query.trim();
 
@@ -109,237 +142,276 @@ class GooglePlacesService {
       return _autocompleteCache[cacheKey]!;
     }
 
+    final pending = _autocompleteRequests[cacheKey];
+    if (pending != null) return pending;
+
+    final request = _loadAutocomplete(
+      cleanQuery,
+      sessionToken: sessionToken,
+      onError: onError,
+    );
+    _autocompleteRequests[cacheKey] = request;
+    try {
+      final results = await request;
+      if (results.isNotEmpty) _autocompleteCache[cacheKey] = results;
+      return results;
+    } finally {
+      if (identical(_autocompleteRequests[cacheKey], request)) {
+        _autocompleteRequests.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<List<PlacePrediction>> _loadAutocomplete(
+    String cleanQuery, {
+    String? sessionToken,
+    void Function(int status, String userMessage, String bodySnippet)? onError,
+  }) async {
+    int? googleErrorStatus;
+    String? googleErrorMessage;
+    String? googleErrorBody;
     final apiKey = await getApiKey();
 
-    if (apiKey == null || apiKey.isEmpty) {
-      const msg =
-          'Google Places API key is missing. Ensure GOOGLE_PLACES_API_KEY is configured.';
-
-      debugPrint('[Google Places Autocomplete Error] $msg');
-      onError?.call(401, msg, msg);
-
-      return [];
-    }
-
-    try {
-      final url = Uri.parse(
-        'https://places.googleapis.com/v1/places:autocomplete',
-      );
-
-      final bodyPayload = <String, dynamic>{
-        'input': cleanQuery,
-        'includedRegionCode': 'in',
-        if (sessionToken != null && sessionToken.isNotEmpty)
-          'sessionToken': sessionToken,
-        'locationBias': {
-          'circle': {
-            'center': {
-              'latitude': 19.076,
-              'longitude': 72.8777,
+    if (apiKey != null && apiKey.isNotEmpty) {
+      try {
+        final url = Uri.parse(
+          'https://places.googleapis.com/v1/places:autocomplete',
+        );
+        final bodyPayload = <String, dynamic>{
+          'input': cleanQuery,
+          'includedRegionCode': 'in',
+          if (sessionToken != null && sessionToken.isNotEmpty)
+            'sessionToken': sessionToken,
+          'locationBias': {
+            'circle': {
+              'center': {'latitude': 19.076, 'longitude': 72.8777},
+              'radius': 50000.0,
             },
-            'radius': 50000.0,
           },
-        },
-      };
+        };
+        final response =
+            await (_client?.post(
+                      url,
+                      headers: {
+                        'Content-Type': 'application/json',
+                        'X-Goog-Api-Key': apiKey,
+                      },
+                      body: jsonEncode(bodyPayload),
+                    ) ??
+                    http.post(
+                      url,
+                      headers: {
+                        'Content-Type': 'application/json',
+                        'X-Goog-Api-Key': apiKey,
+                      },
+                      body: jsonEncode(bodyPayload),
+                    ))
+                .timeout(const Duration(seconds: 7));
 
-      final response = await http
-          .post(
-            url,
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Goog-Api-Key': apiKey,
-            },
-            body: jsonEncode(bodyPayload),
-          )
-          .timeout(const Duration(seconds: 7));
-
-      if (response.statusCode != 200) {
-        final status = response.statusCode;
-        final bodySnippet = response.body.length > 300
-            ? response.body.substring(0, 300)
-            : response.body;
-
-        debugPrint(
-          '[Places API Autocomplete Error] '
-          'Status: $status, Body: $bodySnippet',
-        );
-
-        String userMessage =
-            'Places autocomplete returned status $status.';
-
-        final lower = response.body.toLowerCase();
-
-        if (status == 403 ||
-            lower.contains('api_not_enabled') ||
-            lower.contains('servicedisabled') ||
-            lower.contains('not enabled')) {
-          userMessage =
-              "Google Cloud Places API (New) is not enabled for your project. "
-              "Please enable 'Places API (New)' in Google Cloud Console.";
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          final suggestions = data is Map
+              ? data['suggestions'] as List? ?? []
+              : [];
+          final results = <PlacePrediction>[];
+          for (final suggestion in suggestions.whereType<Map>()) {
+            final pred = suggestion['placePrediction'];
+            if (pred is! Map) continue;
+            final rawPlace = pred['place']?.toString() ?? '';
+            final rawId =
+                pred['placeId']?.toString() ??
+                (rawPlace.startsWith('places/')
+                    ? rawPlace.substring(7)
+                    : rawPlace);
+            final structured = pred['structuredFormat'];
+            final structuredFormat = structured is Map ? structured : const {};
+            final mainText =
+                _nestedText(structuredFormat['mainText']) ??
+                _nestedText(pred['text']) ??
+                '';
+            final secondaryText =
+                _nestedText(structuredFormat['secondaryText']) ?? '';
+            final fullText = _nestedText(pred['text']) ?? mainText;
+            if (fullText.isEmpty) continue;
+            results.add(
+              PlacePrediction(
+                placeId: rawId.isNotEmpty ? rawId : rawPlace,
+                primaryText: mainText.isNotEmpty ? mainText : fullText,
+                secondaryText: secondaryText,
+                fullText: fullText,
+              ),
+            );
+          }
+          if (results.isNotEmpty) return results;
+        } else {
+          googleErrorStatus = response.statusCode;
+          googleErrorBody = response.body.length > 300
+              ? response.body.substring(0, 300)
+              : response.body;
+          googleErrorMessage =
+              'Places autocomplete returned status ${response.statusCode}.';
+          final lower = response.body.toLowerCase();
+          if (response.statusCode == 403 ||
+              lower.contains('api_not_enabled') ||
+              lower.contains('servicedisabled') ||
+              lower.contains('not enabled')) {
+            googleErrorMessage =
+                "Google Cloud Places API (New) is not enabled for your project. "
+                "Please enable 'Places API (New)' in Google Cloud Console.";
+          }
+          debugPrint(
+            '[Places API Autocomplete Error] Status: '
+            '${response.statusCode}, Body: $googleErrorBody',
+          );
         }
-
-        onError?.call(status, userMessage, bodySnippet);
-
-        return [];
+      } catch (error) {
+        googleErrorStatus = 500;
+        googleErrorMessage = 'Failed to connect to Google Places API: $error';
+        googleErrorBody = error.toString();
+        debugPrint('[Google Places Autocomplete Exception]: $error');
       }
-
-      final data = jsonDecode(response.body);
-      final suggestions = data['suggestions'] as List? ?? [];
-      final List<PlacePrediction> results = [];
-
-      for (final s in suggestions) {
-        final pred =
-            s['placePrediction'] as Map<String, dynamic>? ?? {};
-
-        final rawPlace = pred['place']?.toString() ?? '';
-
-        final rawId = pred['placeId']?.toString() ??
-            (rawPlace.startsWith('places/')
-                ? rawPlace.substring(7)
-                : rawPlace);
-
-        final structured =
-            pred['structuredFormat'] as Map<String, dynamic>? ?? {};
-
-        final mainText =
-            structured['mainText']?['text']?.toString() ??
-            pred['text']?['text']?.toString() ??
-            '';
-
-        final secText =
-            structured['secondaryText']?['text']?.toString() ?? '';
-
-        final full = pred['text']?['text']?.toString() ?? mainText;
-
-        results.add(
-          PlacePrediction(
-            placeId: rawId.isNotEmpty ? rawId : rawPlace,
-            primaryText: mainText.isNotEmpty ? mainText : full,
-            secondaryText: secText,
-            fullText: full,
-          ),
-        );
-      }
-
-      _autocompleteCache[cacheKey] = results;
-
-      return results;
-    } catch (e) {
-      debugPrint('[Google Places Autocomplete Exception]: $e');
-
-      onError?.call(
-        500,
-        'Failed to connect to Google Places API: $e',
-        e.toString(),
-      );
-
-      return [];
     }
+
+    final fallback = await _geocodingService.searchPlacesNominatim(cleanQuery);
+    final fallbackResults = fallback
+        .map(PlacePrediction.fromMap)
+        .where((prediction) => prediction.lat != null && prediction.lon != null)
+        .toList();
+    if (fallbackResults.isNotEmpty) return fallbackResults;
+
+    if (googleErrorStatus != null) {
+      onError?.call(
+        googleErrorStatus,
+        googleErrorMessage ?? 'Place search failed.',
+        googleErrorBody ?? '',
+      );
+    }
+    return [];
+  }
+
+  static String? _nestedText(dynamic value) {
+    if (value is String) return value;
+    if (value is Map) return value['text']?.toString();
+    return null;
   }
 
   /// Retrieves place details using Google Places API (New).
   Future<Map<String, dynamic>?> getPlaceDetails(
     String placeId, {
-    void Function(int status, String userMessage, String bodySnippet)?
-        onError,
+    String? fallbackQuery,
+    void Function(int status, String userMessage, String bodySnippet)? onError,
   }) async {
-    if (placeId.isEmpty) return null;
-
-    if (_detailsCache.containsKey(placeId)) {
-      return _detailsCache[placeId];
-    }
-
-    final apiKey = await getApiKey();
-
-    if (apiKey == null || apiKey.isEmpty) {
-      const msg =
-          'Google Places API key is missing. Ensure GOOGLE_PLACES_API_KEY is configured.';
-
-      debugPrint('[Google Place Details Error] $msg');
-      onError?.call(401, msg, msg);
-
+    if (placeId.isEmpty &&
+        (fallbackQuery == null || fallbackQuery.trim().isEmpty)) {
       return null;
     }
 
-    try {
-      final normalizedId = placeId.startsWith('places/')
-          ? placeId.substring(7)
-          : placeId;
-
-      final url = Uri.parse(
-        'https://places.googleapis.com/v1/places/$normalizedId',
-      );
-
-      final response = await http
-          .get(
-            url,
-            headers: {
-              'X-Goog-Api-Key': apiKey,
-              'X-Goog-FieldMask': 'location,displayName',
-            },
-          )
-          .timeout(const Duration(seconds: 7));
-
-      if (response.statusCode != 200) {
-        final status = response.statusCode;
-        final bodySnippet = response.body.length > 300
-            ? response.body.substring(0, 300)
-            : response.body;
-
-        debugPrint(
-          '[Places API Details Error] '
-          'Status: $status, Body: $bodySnippet',
-        );
-
-        String userMessage =
-            'Place details returned status $status.';
-
-        final lower = response.body.toLowerCase();
-
-        if (status == 403 ||
-            lower.contains('api_not_enabled') ||
-            lower.contains('servicedisabled') ||
-            lower.contains('not enabled')) {
-          userMessage =
-              "Google Cloud Places API (New) is not enabled for your project. "
-              "Please enable 'Places API (New)' in Google Cloud Console.";
-        }
-
-        onError?.call(status, userMessage, bodySnippet);
-
-        return null;
-      }
-
-      final data = jsonDecode(response.body);
-      final loc = data['location'] as Map<String, dynamic>?;
-
-      if (loc != null &&
-          loc['latitude'] != null &&
-          loc['longitude'] != null) {
-        final lat = (loc['latitude'] as num).toDouble();
-        final lon = (loc['longitude'] as num).toDouble();
-        final name = data['displayName']?['text']?.toString();
-
-        final result = {
-          'lat': lat,
-          'lon': lon,
-          'name': name,
-        };
-
-        _detailsCache[placeId] = result;
-
-        return result;
-      }
-    } catch (e) {
-      debugPrint('[Google Place Details Exception]: $e');
-
-      onError?.call(
-        500,
-        'Failed to connect to Google Places Details API: $e',
-        e.toString(),
-      );
+    if (placeId.isNotEmpty && _detailsCache.containsKey(placeId)) {
+      return _detailsCache[placeId];
     }
 
+    int? googleErrorStatus;
+    String? googleErrorMessage;
+    String? googleErrorBody;
+    final apiKey = placeId.isEmpty ? null : await getApiKey();
+    if (apiKey != null && apiKey.isNotEmpty && placeId.isNotEmpty) {
+      try {
+        final normalizedId = placeId.startsWith('places/')
+            ? placeId.substring(7)
+            : placeId;
+        final url = Uri.parse(
+          'https://places.googleapis.com/v1/places/$normalizedId',
+        );
+        final response =
+            await (_client?.get(
+                      url,
+                      headers: {
+                        'X-Goog-Api-Key': apiKey,
+                        'X-Goog-FieldMask': 'location,displayName',
+                      },
+                    ) ??
+                    http.get(
+                      url,
+                      headers: {
+                        'X-Goog-Api-Key': apiKey,
+                        'X-Goog-FieldMask': 'location,displayName',
+                      },
+                    ))
+                .timeout(const Duration(seconds: 7));
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          final loc = data is Map ? data['location'] : null;
+          if (loc is Map) {
+            final lat = _parseCoordinate(loc['latitude'], -90, 90);
+            final lon = _parseCoordinate(loc['longitude'], -180, 180);
+            if (lat != null && lon != null) {
+              final name = _nestedText(data['displayName']);
+              final result = {'lat': lat, 'lon': lon, 'name': name};
+              _detailsCache[placeId] = result;
+              return result;
+            }
+          }
+          googleErrorStatus = 502;
+          googleErrorMessage =
+              'Place details response did not contain coordinates.';
+          googleErrorBody = response.body.length > 300
+              ? response.body.substring(0, 300)
+              : response.body;
+        } else {
+          googleErrorStatus = response.statusCode;
+          googleErrorBody = response.body.length > 300
+              ? response.body.substring(0, 300)
+              : response.body;
+          googleErrorMessage =
+              'Place details returned status ${response.statusCode}.';
+          final lower = response.body.toLowerCase();
+          if (response.statusCode == 403 ||
+              lower.contains('api_not_enabled') ||
+              lower.contains('servicedisabled') ||
+              lower.contains('not enabled')) {
+            googleErrorMessage =
+                "Google Cloud Places API (New) is not enabled for your project. "
+                "Please enable 'Places API (New)' in Google Cloud Console.";
+          }
+        }
+      } catch (error) {
+        googleErrorStatus = 500;
+        googleErrorMessage =
+            'Failed to connect to Google Places Details API: $error';
+        googleErrorBody = error.toString();
+        debugPrint('[Google Place Details Exception]: $error');
+      }
+    }
+
+    final cleanFallbackQuery = fallbackQuery?.trim() ?? '';
+    if (cleanFallbackQuery.isNotEmpty) {
+      final fallback = await _geocodingService.searchPlacesNominatim(
+        cleanFallbackQuery,
+        limit: 1,
+      );
+      if (fallback.isNotEmpty) {
+        final place = fallback.first;
+        final lat = _parseCoordinate(place['lat'], -90, 90);
+        final lon = _parseCoordinate(place['lon'], -180, 180);
+        if (lat != null && lon != null) {
+          final result = {
+            'lat': lat,
+            'lon': lon,
+            'name': place['primaryText']?.toString() ?? cleanFallbackQuery,
+          };
+          if (placeId.isNotEmpty) _detailsCache[placeId] = result;
+          return result;
+        }
+      }
+    }
+
+    if (googleErrorStatus != null) {
+      onError?.call(
+        googleErrorStatus,
+        googleErrorMessage ?? 'Place details lookup failed.',
+        googleErrorBody ?? '',
+      );
+    }
     return null;
   }
 
@@ -352,10 +424,7 @@ class GooglePlacesService {
           .post(
             url,
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'lat': lat,
-              'lon': lon,
-            }),
+            body: jsonEncode({'lat': lat, 'lon': lon}),
           )
           .timeout(const Duration(seconds: 6));
 

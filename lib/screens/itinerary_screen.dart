@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../config/fare_config.dart';
@@ -42,6 +43,13 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
   bool isLoading = false;
   bool isPreferencesExpanded = false;
+  bool isEditingItinerary = false;
+  bool hasUnsavedItineraryEdits = false;
+  bool isSavingItineraryEdits = false;
+  Map<String, dynamic>? _itineraryEditSnapshot;
+  List<ItineraryPlace>? _mapPlacesEditSnapshot;
+  List<ItineraryLeg>? _itineraryLegsEditSnapshot;
+  int _selectedDayEditSnapshot = 0;
 
   // Top Mode Tab for Mumbai: 0 = Custom itinerary, 1 = Mumbai Darshan
   int _selectedTopTab = 0;
@@ -54,6 +62,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
   final TextEditingController searchController = TextEditingController();
   final FocusNode searchFocusNode = FocusNode();
   Timer? _debounceTimer;
+  String? _placesSessionToken;
   List<PlacePrediction> autocompleteSuggestions = [];
   bool isSearchingPlaces = false;
   bool hasResolvedStartCoords = false;
@@ -138,7 +147,19 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     super.dispose();
   }
 
-  // ── Start Point & Geoapify Autocomplete Handling ──
+  void _showPlacesApiError(int status, String userMessage, String bodySnippet) {
+    if (!mounted) return;
+    debugPrint("[PLACES API ERROR] Status: $status, Snippet: $bodySnippet");
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(userMessage),
+        backgroundColor: Colors.red.shade800,
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+
+  // ── Start Point & Autocomplete Handling (Places API New REST) ──
 
   void _onSearchChanged(String query) {
     _debounceTimer?.cancel();
@@ -147,48 +168,31 @@ class _ItineraryScreenState extends State<ItineraryScreen>
         autocompleteSuggestions = [];
         isSearchingPlaces = false;
         hasResolvedStartCoords = false;
-        currentStart = null;
-        itineraryStartPoint = null;
       });
       return;
     }
 
-    // Invalidate previous resolved coordinates when user changes text.
-    setState(() {
-      hasResolvedStartCoords = false;
-      currentStart = null;
-      itineraryStartPoint = null;
-    });
+    // Invalidate previous resolved coordinates when user changes text
+    hasResolvedStartCoords = false;
 
     _debounceTimer = Timer(const Duration(milliseconds: 300), () async {
       if (!mounted) return;
       setState(() {
         isSearchingPlaces = true;
-        locationStatusMessage = null;
       });
 
-      try {
-        final places = await geocodingService.searchStartPointSuggestions(
-          query,
-          destination: widget.trip.location,
-        );
-        if (!mounted || query.trim() != searchController.text.trim()) return;
+      _placesSessionToken ??= DateTime.now().millisecondsSinceEpoch.toString();
 
-        setState(() {
-          autocompleteSuggestions = places
-              .map(PlacePrediction.fromMap)
-              .toList();
-          isSearchingPlaces = false;
-        });
-      } catch (e) {
-        debugPrint('Geoapify start-point autocomplete failed: $e');
-        if (!mounted || query.trim() != searchController.text.trim()) return;
+      final results = await googlePlacesService.getAutocomplete(
+        query,
+        sessionToken: _placesSessionToken,
+        onError: _showPlacesApiError,
+      );
 
+      if (mounted) {
         setState(() {
-          autocompleteSuggestions = [];
+          autocompleteSuggestions = results;
           isSearchingPlaces = false;
-          locationStatusMessage =
-              'Starting-point search is unavailable. Please try again.';
         });
       }
     });
@@ -210,7 +214,24 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       double? lon = prediction.lon;
       String resolvedName = prediction.primaryText;
 
-      if (lat != null && lon != null && lat.isFinite && lon.isFinite) {
+      if (lat == null || lon == null) {
+        final details = await googlePlacesService.getPlaceDetails(
+          prediction.placeId,
+          fallbackQuery: prediction.fullText,
+          onError: _showPlacesApiError,
+        );
+        if (details != null &&
+            details['lat'] != null &&
+            details['lon'] != null) {
+          lat = (details['lat'] as num).toDouble();
+          lon = (details['lon'] as num).toDouble();
+          resolvedName = details['name']?.toString() ?? prediction.primaryText;
+        }
+      }
+
+      _placesSessionToken = null;
+
+      if (lat != null && lon != null) {
         if (mounted) {
           final newStart = StartPoint(
             name: resolvedName,
@@ -238,7 +259,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           setState(() {
             isDetectingLocation = false;
             locationStatusMessage =
-                "Coordinates are unavailable for this place. Please choose another suggestion.";
+                "Could not get coordinates for selected place. Please try another.";
           });
         }
       }
@@ -246,10 +267,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       if (mounted) {
         setState(() {
           isDetectingLocation = false;
-          locationStatusMessage =
-              "Could not select this starting point. Please try another.";
+          locationStatusMessage = "Error selecting place: $e";
         });
-        debugPrint('Starting-point selection failed: $e');
+        _showPlacesApiError(500, "Error selecting place: $e", e.toString());
       }
     }
   }
@@ -443,6 +463,843 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     );
   }
 
+  List<dynamic> _itineraryDays() {
+    final days = itineraryData?["itinerary"];
+    return days is List ? days : [];
+  }
+
+  int _getDayNumber(dynamic day, int fallback) {
+    final value = day is Map ? day["day"] : null;
+    return value is int
+        ? value
+        : int.tryParse(value?.toString() ?? "") ?? fallback;
+  }
+
+  void _startEditingItinerary() {
+    if (itineraryData == null) return;
+    final days = _itineraryDays();
+    if (days.isEmpty) return;
+
+    _itineraryEditSnapshot = Map<String, dynamic>.from(
+      jsonDecode(jsonEncode(itineraryData)) as Map,
+    );
+    _mapPlacesEditSnapshot = List<ItineraryPlace>.from(itineraryMapPlaces);
+    _itineraryLegsEditSnapshot = List<ItineraryLeg>.from(itineraryLegs);
+    _selectedDayEditSnapshot = selectedDayTab;
+
+    setState(() {
+      itineraryData = Map<String, dynamic>.from(
+        jsonDecode(jsonEncode(itineraryData)) as Map,
+      );
+      selectedDayTab = _getDayNumber(days.first, 1);
+      isEditingItinerary = true;
+      hasUnsavedItineraryEdits = false;
+      isPreferencesExpanded = false;
+    });
+  }
+
+  Future<bool> _confirmDiscardItineraryEdits() async {
+    if (!hasUnsavedItineraryEdits) return true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text("Discard your edits?"),
+        content: const Text("Your itinerary changes have not been saved."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text("Keep editing"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text("Discard"),
+          ),
+        ],
+      ),
+    );
+    return discard == true;
+  }
+
+  Future<void> _cancelItineraryEditing() async {
+    if (isSavingItineraryEdits || !await _confirmDiscardItineraryEdits()) {
+      return;
+    }
+
+    if (hasUnsavedItineraryEdits) {
+      itineraryData = _itineraryEditSnapshot;
+      itineraryMapPlaces = _mapPlacesEditSnapshot ?? itineraryMapPlaces;
+      itineraryLegs = _itineraryLegsEditSnapshot ?? itineraryLegs;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      isEditingItinerary = false;
+      hasUnsavedItineraryEdits = false;
+      _itineraryEditSnapshot = null;
+      _mapPlacesEditSnapshot = null;
+      _itineraryLegsEditSnapshot = null;
+      selectedDayTab = _selectedDayEditSnapshot;
+      _selectedDayEditSnapshot = 0;
+    });
+  }
+
+  Future<void> _handleBackDuringEditing() async {
+    if (!isEditingItinerary || isSavingItineraryEdits) return;
+    if (!await _confirmDiscardItineraryEdits()) return;
+
+    if (hasUnsavedItineraryEdits) {
+      itineraryData = _itineraryEditSnapshot;
+      itineraryMapPlaces = _mapPlacesEditSnapshot ?? itineraryMapPlaces;
+      itineraryLegs = _itineraryLegsEditSnapshot ?? itineraryLegs;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _saveItineraryEdits() async {
+    if (isSavingItineraryEdits) return;
+    if (widget.trip.id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("This trip cannot be saved yet.")),
+      );
+      return;
+    }
+    setState(() => isSavingItineraryEdits = true);
+    try {
+      await _saveCurrentItinerary();
+      if (!mounted) return;
+      setState(() {
+        isEditingItinerary = false;
+        hasUnsavedItineraryEdits = false;
+        isSavingItineraryEdits = false;
+        _itineraryEditSnapshot = null;
+        _mapPlacesEditSnapshot = null;
+        _itineraryLegsEditSnapshot = null;
+        _selectedDayEditSnapshot = 0;
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Itinerary changes saved")));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isSavingItineraryEdits = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Could not save itinerary: $e"),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
+  void _clearStaleItineraryRoutes() {
+    itineraryLegs = [];
+    for (final day in _itineraryDays()) {
+      if (day is Map) day["legs"] = <dynamic>[];
+    }
+  }
+
+  String _mapPlaceKey(int dayNumber, String name) =>
+      "$dayNumber|${name.trim().toLowerCase()}";
+
+  int _mapPlaceIndexForActivity(int dayNumber, int activityIndex, String name) {
+    final day = _findDay(dayNumber);
+    final attractions = day?["attractions"] as List? ?? const [];
+    final normalizedName = name.trim().toLowerCase();
+    var occurrence = 0;
+    for (
+      var index = 0;
+      index < activityIndex && index < attractions.length;
+      index++
+    ) {
+      final earlierName = attractions[index] is Map
+          ? attractions[index]["name"]?.toString().trim().toLowerCase()
+          : null;
+      if (earlierName == normalizedName) occurrence++;
+    }
+
+    for (var index = 0; index < itineraryMapPlaces.length; index++) {
+      final place = itineraryMapPlaces[index];
+      if (place.dayNumber == dayNumber &&
+          place.name.trim().toLowerCase() == normalizedName) {
+        if (occurrence == 0) return index;
+        occurrence--;
+      }
+    }
+    return -1;
+  }
+
+  void _syncMapPlacesToItinerary() {
+    final placesByName = <String, List<ItineraryPlace>>{};
+    for (final place in itineraryMapPlaces) {
+      if (place.latitude == 0 && place.longitude == 0) continue;
+      placesByName
+          .putIfAbsent(
+            _mapPlaceKey(place.dayNumber, place.name),
+            () => <ItineraryPlace>[],
+          )
+          .add(place);
+    }
+
+    final synchronized = <ItineraryPlace>[];
+    final days = _itineraryDays();
+    for (var index = 0; index < days.length; index++) {
+      final day = days[index];
+      if (day is! Map) continue;
+      final dayNumber = _getDayNumber(day, index + 1);
+      final attractions = day["attractions"];
+      if (attractions is! List) continue;
+      for (var stopIndex = 0; stopIndex < attractions.length; stopIndex++) {
+        final attraction = attractions[stopIndex];
+        if (attraction is! Map) continue;
+        final key = _mapPlaceKey(
+          dayNumber,
+          attraction["name"]?.toString() ?? "",
+        );
+        final matches = placesByName[key];
+        if (matches == null || matches.isEmpty) continue;
+        final place = matches.removeAt(0);
+        synchronized.add(
+          ItineraryPlace(
+            name: attraction["name"]?.toString() ?? place.name,
+            latitude: place.latitude,
+            longitude: place.longitude,
+            day: "Day $dayNumber",
+            dayNumber: dayNumber,
+            stopNumber: stopIndex + 1,
+            time:
+                attraction["arrivalTime"]?.toString() ??
+                attraction["time"]?.toString(),
+            arrivalTime:
+                attraction["arrivalTime"]?.toString() ??
+                attraction["time"]?.toString(),
+            leaveTime: attraction["leaveTime"]?.toString(),
+            duration: attraction["duration"]?.toString(),
+            description: attraction["description"]?.toString(),
+          ),
+        );
+      }
+    }
+    itineraryMapPlaces = synchronized;
+  }
+
+  Future<Map<String, dynamic>?> _showActivityEditor({
+    Map<String, dynamic>? activity,
+    required int initialDay,
+  }) async {
+    final nameController = TextEditingController(
+      text: activity?["name"]?.toString() ?? "",
+    );
+    final timeController = TextEditingController(
+      text:
+          activity?["arrivalTime"]?.toString() ??
+          activity?["time"]?.toString() ??
+          "09:00 AM",
+    );
+    final durationController = TextEditingController(
+      text: activity?["duration"]?.toString() ?? "60 min",
+    );
+    final descriptionController = TextEditingController(
+      text: activity?["description"]?.toString() ?? "",
+    );
+    final days = _itineraryDays();
+    final dayNumbers = <int>[
+      for (var index = 0; index < days.length; index++)
+        _getDayNumber(days[index], index + 1),
+    ];
+    var selectedDay = dayNumbers.contains(initialDay)
+        ? initialDay
+        : (dayNumbers.isEmpty ? 1 : dayNumbers.first);
+    var selectedLatitude = (activity?["latitude"] as num?)?.toDouble();
+    var selectedLongitude = (activity?["longitude"] as num?)?.toDouble();
+    var suggestions = <PlacePrediction>[];
+    var searching = false;
+    var dialogIsClosing = false;
+    var searchSequence = 0;
+    Timer? searchTimer;
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _ActivityEditorDialogLifecycle(
+        controllers: [
+          nameController,
+          timeController,
+          durationController,
+          descriptionController,
+        ],
+        onClosing: () {
+          dialogIsClosing = true;
+          searchTimer?.cancel();
+        },
+        child: StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: Text(activity == null ? "Add a place" : "Edit activity"),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: nameController,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText: "Place name",
+                        hintText: "Search or enter a place",
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: searching
+                            ? const Padding(
+                                padding: EdgeInsets.all(14),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            : null,
+                      ),
+                      onChanged: (query) {
+                        searchTimer?.cancel();
+                        final sequence = ++searchSequence;
+                        if (query.trim().isEmpty) {
+                          setDialogState(() {
+                            suggestions = [];
+                            searching = false;
+                          });
+                          return;
+                        }
+                        searchTimer = Timer(
+                          const Duration(milliseconds: 350),
+                          () async {
+                            if (!context.mounted ||
+                                dialogIsClosing ||
+                                sequence != searchSequence) {
+                              return;
+                            }
+                            setDialogState(() => searching = true);
+                            final results = await googlePlacesService
+                                .getAutocomplete(
+                                  query,
+                                  onError: _showPlacesApiError,
+                                );
+                            if (context.mounted &&
+                                !dialogIsClosing &&
+                                sequence == searchSequence &&
+                                query.trim() == nameController.text.trim()) {
+                              setDialogState(() {
+                                suggestions = results;
+                                searching = false;
+                              });
+                            }
+                          },
+                        );
+                      },
+                    ),
+                    if (suggestions.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        constraints: const BoxConstraints(maxHeight: 150),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: AppTheme.borderBlueGrey),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: suggestions.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final prediction = suggestions[index];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(
+                                Icons.location_on_outlined,
+                                color: AppTheme.coastalBlue,
+                              ),
+                              title: Text(
+                                prediction.primaryText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                prediction.secondaryText.isNotEmpty
+                                    ? prediction.secondaryText
+                                    : prediction.fullText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () async {
+                                searchTimer?.cancel();
+                                searchSequence++;
+                                nameController.text = prediction.fullText;
+                                selectedLatitude = prediction.lat;
+                                selectedLongitude = prediction.lon;
+                                setDialogState(() => suggestions = []);
+                                if (selectedLatitude == null ||
+                                    selectedLongitude == null) {
+                                  final details = await googlePlacesService
+                                      .getPlaceDetails(
+                                        prediction.placeId,
+                                        fallbackQuery: prediction.fullText,
+                                        onError: _showPlacesApiError,
+                                      );
+                                  if (!context.mounted || dialogIsClosing) {
+                                    return;
+                                  }
+                                  if (details != null) {
+                                    selectedLatitude = (details["lat"] as num?)
+                                        ?.toDouble();
+                                    selectedLongitude = (details["lon"] as num?)
+                                        ?.toDouble();
+                                  }
+                                }
+                                if (context.mounted && !dialogIsClosing) {
+                                  setDialogState(() => searching = false);
+                                }
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedDay,
+                      decoration: const InputDecoration(
+                        labelText: "Add to day",
+                        prefixIcon: Icon(Icons.calendar_today_rounded),
+                      ),
+                      items: dayNumbers
+                          .map(
+                            (dayNumber) => DropdownMenuItem(
+                              value: dayNumber,
+                              child: Text("Day $dayNumber"),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedDay = value);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: timeController,
+                      decoration: InputDecoration(
+                        labelText: "Visit time",
+                        prefixIcon: const Icon(Icons.schedule_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: "Choose time",
+                          icon: const Icon(Icons.access_time_rounded),
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: _parseTimeOfDay(timeController.text),
+                            );
+                            if (picked != null &&
+                                context.mounted &&
+                                !dialogIsClosing) {
+                              timeController.text = picked.format(context);
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: durationController,
+                      decoration: const InputDecoration(
+                        labelText: "Duration",
+                        hintText: "e.g. 90 min or 2 hours",
+                        prefixIcon: Icon(Icons.hourglass_bottom_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: descriptionController,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText: "Description or notes",
+                        alignLabelWithHint: true,
+                        prefixIcon: Icon(Icons.notes_rounded),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  if (dialogIsClosing) return;
+                  dialogIsClosing = true;
+                  searchTimer?.cancel();
+                  Navigator.of(context).pop();
+                },
+                child: const Text("Cancel"),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  if (dialogIsClosing) return;
+                  final name = nameController.text.trim();
+                  if (name.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text("Enter a place name")),
+                    );
+                    return;
+                  }
+                  if (durationController.text.trim().isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Enter an activity duration"),
+                      ),
+                    );
+                    return;
+                  }
+                  dialogIsClosing = true;
+                  searchTimer?.cancel();
+                  Navigator.of(context).pop({
+                    "name": name,
+                    "dayNumber": selectedDay,
+                    "time": timeController.text.trim(),
+                    "duration": durationController.text.trim(),
+                    "description": descriptionController.text.trim(),
+                    "latitude": selectedLatitude,
+                    "longitude": selectedLongitude,
+                  });
+                },
+                child: Text(activity == null ? "Add place" : "Save activity"),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    searchTimer?.cancel();
+    return result;
+  }
+
+  TimeOfDay _parseTimeOfDay(String value) {
+    final match = RegExp(
+      r'^\s*(\d{1,2}):(\d{2})\s*(AM|PM)?\s*$',
+      caseSensitive: false,
+    ).firstMatch(value);
+    if (match == null) return const TimeOfDay(hour: 9, minute: 0);
+
+    var hour = int.tryParse(match.group(1)!) ?? 9;
+    final minute = int.tryParse(match.group(2)!) ?? 0;
+    final period = match.group(3)?.toUpperCase();
+    if (period == "PM" && hour < 12) hour += 12;
+    if (period == "AM" && hour == 12) hour = 0;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+      return const TimeOfDay(hour: 9, minute: 0);
+    }
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
+  String? _calculateLeaveTime(String time, String duration) {
+    final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(duration);
+    if (match == null) return null;
+    final amount = double.tryParse(match.group(1)!);
+    if (amount == null) return null;
+    final durationText = duration.toLowerCase();
+    final minutes =
+        (durationText.contains("hour") ||
+            durationText.contains("hr") ||
+            RegExp(r'\b\d+(?:\.\d+)?\s*h\b').hasMatch(durationText))
+        ? (amount * 60).round()
+        : amount.round();
+    final start = _parseTimeOfDay(time);
+    final endMinutes = (start.hour * 60 + start.minute + minutes) % (24 * 60);
+    final end = TimeOfDay(hour: endMinutes ~/ 60, minute: endMinutes % 60);
+    return end.format(context);
+  }
+
+  Map<String, dynamic> _activityValues(
+    Map<String, dynamic> values,
+    int dayNumber,
+  ) {
+    final time = values["time"]?.toString() ?? "";
+    final duration = values["duration"]?.toString() ?? "";
+    return {
+      "name": values["name"]?.toString() ?? "",
+      "day": "Day $dayNumber",
+      "dayNumber": dayNumber,
+      "time": time,
+      "arrivalTime": time,
+      "leaveTime": _calculateLeaveTime(time, duration),
+      "duration": duration,
+      "description": values["description"]?.toString() ?? "",
+      "latitude": values["latitude"] ?? 0.0,
+      "longitude": values["longitude"] ?? 0.0,
+    };
+  }
+
+  Map<String, dynamic>? _findDay(int dayNumber) {
+    final days = _itineraryDays();
+    for (var index = 0; index < days.length; index++) {
+      final day = days[index];
+      if (day is Map && _getDayNumber(day, index + 1) == dayNumber) {
+        return day.cast<String, dynamic>();
+      }
+    }
+    return null;
+  }
+
+  Future<void> _addItineraryActivity(int dayNumber) async {
+    final values = await _showActivityEditor(initialDay: dayNumber);
+    if (values == null || !mounted) return;
+    final targetDay = _findDay(values["dayNumber"] as int);
+    if (targetDay == null) return;
+
+    final activity = _activityValues(values, values["dayNumber"] as int);
+    setState(() {
+      final attractions = targetDay["attractions"] as List? ?? <dynamic>[];
+      targetDay["attractions"] = attractions;
+      attractions.add(activity);
+      if (activity["latitude"] != 0 || activity["longitude"] != 0) {
+        itineraryMapPlaces.add(
+          ItineraryPlace(
+            name: activity["name"],
+            latitude: (activity["latitude"] as num).toDouble(),
+            longitude: (activity["longitude"] as num).toDouble(),
+            day: activity["day"],
+            dayNumber: activity["dayNumber"],
+            stopNumber: attractions.length,
+            time: activity["time"],
+            arrivalTime: activity["arrivalTime"],
+            leaveTime: activity["leaveTime"],
+            duration: activity["duration"],
+            description: activity["description"],
+          ),
+        );
+      }
+      _clearStaleItineraryRoutes();
+      _syncMapPlacesToItinerary();
+      hasUnsavedItineraryEdits = true;
+    });
+  }
+
+  Future<void> _editItineraryActivity(
+    int sourceDayNumber,
+    int index,
+    Map<String, dynamic> existing,
+  ) async {
+    final values = await _showActivityEditor(
+      activity: existing,
+      initialDay: sourceDayNumber,
+    );
+    if (values == null || !mounted) return;
+    final sourceDay = _findDay(sourceDayNumber);
+    final targetDay = _findDay(values["dayNumber"] as int);
+    if (sourceDay == null || targetDay == null) return;
+    final sourceAttractions = sourceDay["attractions"] as List? ?? [];
+    if (index >= sourceAttractions.length) return;
+
+    final oldName = existing["name"]?.toString() ?? "";
+    final oldMapIndex = _mapPlaceIndexForActivity(
+      sourceDayNumber,
+      index,
+      oldName,
+    );
+    final updated = Map<String, dynamic>.from(existing)
+      ..addAll(_activityValues(values, values["dayNumber"] as int));
+    setState(() {
+      if ((values["dayNumber"] as int) == sourceDayNumber) {
+        sourceAttractions[index] = updated;
+      } else {
+        sourceAttractions.removeAt(index);
+        final targetAttractions =
+            targetDay["attractions"] as List? ?? <dynamic>[];
+        targetDay["attractions"] = targetAttractions;
+        targetAttractions.add(updated);
+      }
+
+      if (oldMapIndex >= 0) {
+        final old = itineraryMapPlaces[oldMapIndex];
+        final selectedLatitude =
+            (values["latitude"] as num?)?.toDouble() ?? old.latitude;
+        final selectedLongitude =
+            (values["longitude"] as num?)?.toDouble() ?? old.longitude;
+        itineraryMapPlaces[oldMapIndex] = ItineraryPlace(
+          name: updated["name"],
+          latitude: selectedLatitude == 0 ? old.latitude : selectedLatitude,
+          longitude: selectedLongitude == 0 ? old.longitude : selectedLongitude,
+          day: updated["day"],
+          dayNumber: updated["dayNumber"],
+          time: updated["time"],
+          arrivalTime: updated["arrivalTime"],
+          leaveTime: updated["leaveTime"],
+          duration: updated["duration"],
+          description: updated["description"],
+        );
+      } else if (updated["latitude"] != 0 || updated["longitude"] != 0) {
+        itineraryMapPlaces.add(
+          ItineraryPlace(
+            name: updated["name"],
+            latitude: (updated["latitude"] as num).toDouble(),
+            longitude: (updated["longitude"] as num).toDouble(),
+            day: updated["day"],
+            dayNumber: updated["dayNumber"],
+            time: updated["time"],
+            arrivalTime: updated["arrivalTime"],
+            leaveTime: updated["leaveTime"],
+            duration: updated["duration"],
+            description: updated["description"],
+          ),
+        );
+      }
+      _clearStaleItineraryRoutes();
+      _syncMapPlacesToItinerary();
+      hasUnsavedItineraryEdits = true;
+    });
+  }
+
+  Future<void> _removeItineraryActivity(
+    int dayNumber,
+    int index,
+    Map<String, dynamic> activity,
+  ) async {
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text("Remove this place?"),
+        content: Text(
+          '"${activity["name"] ?? "This place"}" will be removed from Day $dayNumber.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text("Keep place"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text("Remove"),
+          ),
+        ],
+      ),
+    );
+    if (remove != true || !mounted) return;
+    final day = _findDay(dayNumber);
+    final attractions = day?["attractions"] as List?;
+    if (day == null || attractions == null || index >= attractions.length) {
+      return;
+    }
+
+    setState(() {
+      attractions.removeAt(index);
+      day["attractions"] = attractions;
+      final mapPlaceIndex = _mapPlaceIndexForActivity(
+        dayNumber,
+        index,
+        activity["name"]?.toString() ?? "",
+      );
+      if (mapPlaceIndex >= 0) itineraryMapPlaces.removeAt(mapPlaceIndex);
+      _clearStaleItineraryRoutes();
+      _syncMapPlacesToItinerary();
+      hasUnsavedItineraryEdits = true;
+    });
+  }
+
+  Future<void> _moveItineraryActivity(
+    int sourceDayNumber,
+    int index,
+    Map<String, dynamic> activity,
+  ) async {
+    final days = _itineraryDays();
+    final dayNumbers = <int>[
+      for (var dayIndex = 0; dayIndex < days.length; dayIndex++)
+        _getDayNumber(days[dayIndex], dayIndex + 1),
+    ]..remove(sourceDayNumber);
+    if (dayNumbers.isEmpty) return;
+
+    final targetDayNumber = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text("Move to day"),
+        children: dayNumbers
+            .map(
+              (dayNumber) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, dayNumber),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text("Day $dayNumber"),
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (targetDayNumber == null || !mounted) return;
+    final sourceDay = _findDay(sourceDayNumber);
+    final targetDay = _findDay(targetDayNumber);
+    final sourceAttractions = sourceDay?["attractions"] as List?;
+    if (sourceDay == null ||
+        targetDay == null ||
+        sourceAttractions == null ||
+        index >= sourceAttractions.length) {
+      return;
+    }
+    final mapIndex = _mapPlaceIndexForActivity(
+      sourceDayNumber,
+      index,
+      activity["name"]?.toString() ?? "",
+    );
+
+    setState(() {
+      final moved = Map<String, dynamic>.from(
+        sourceAttractions.removeAt(index),
+      );
+      moved["day"] = "Day $targetDayNumber";
+      moved["dayNumber"] = targetDayNumber;
+      final targetAttractions =
+          targetDay["attractions"] as List? ?? <dynamic>[];
+      targetDay["attractions"] = targetAttractions;
+      targetAttractions.add(moved);
+      if (mapIndex >= 0) {
+        final old = itineraryMapPlaces[mapIndex];
+        itineraryMapPlaces[mapIndex] = ItineraryPlace(
+          name: old.name,
+          latitude: old.latitude,
+          longitude: old.longitude,
+          day: "Day $targetDayNumber",
+          dayNumber: targetDayNumber,
+          time: old.time,
+          arrivalTime: old.arrivalTime,
+          leaveTime: old.leaveTime,
+          duration: old.duration,
+          description: old.description,
+        );
+      }
+      _clearStaleItineraryRoutes();
+      _syncMapPlacesToItinerary();
+      hasUnsavedItineraryEdits = true;
+    });
+  }
+
+  void _reorderItineraryActivities(int dayNumber, int oldIndex, int newIndex) {
+    final day = _findDay(dayNumber);
+    final attractions = day?["attractions"] as List?;
+    if (day == null ||
+        attractions == null ||
+        oldIndex >= attractions.length ||
+        newIndex > attractions.length) {
+      return;
+    }
+    setState(() {
+      final activity = attractions.removeAt(oldIndex);
+      attractions.insert(newIndex.clamp(0, attractions.length), activity);
+      day["attractions"] = attractions;
+      _clearStaleItineraryRoutes();
+      _syncMapPlacesToItinerary();
+      hasUnsavedItineraryEdits = true;
+    });
+  }
+
   // ── Itinerary Generation Pipeline ──────────────────────────
 
   Future<void> _generateItinerary() async {
@@ -617,6 +1474,15 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       );
     }
 
+    final double distKm = leg.distanceMeters > 0
+        ? (leg.distanceMeters / 1000.0)
+        : (double.tryParse(leg.distance.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+              1.0);
+    final int baseDriveMins = math.max(2, (distKm / 20.0 * 60).round());
+    final int driveSec = baseDriveMins * 60;
+    final int walkMins = math.max(2, (distKm / 4.5 * 60).round());
+    final int walkSec = walkMins * 60;
+
     final hasWalk = opts.any((o) => o.mode == 'walk');
     final hasTransit = opts.any(
       (o) => o.mode == 'bus' || o.mode == 'train' || o.mode == 'metro',
@@ -624,29 +1490,107 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     final hasAuto = opts.any((o) => o.mode == 'auto');
     final hasCab = opts.any((o) => o.mode == 'cab');
 
-    void addUnavailableOption(String mode, String title) {
+    // 1. Walk option: time and distance
+    if (!hasWalk) {
       opts.add(
         TransportOption(
-          mode: mode,
-          title: title,
-          duration: 'check locally',
-          distance: 'check locally',
-          cost: 'check locally',
-          transitLine: mode == 'bus' ? 'check locally' : null,
+          mode: 'walk',
+          title: 'Walk',
+          duration: '$walkMins min',
+          durationMinutes: walkMins,
+          durationSeconds: walkSec,
+          distance: '${distKm.toStringAsFixed(1)} km',
+          distanceMeters: (distKm * 1000).round(),
+          cost: 'Free',
           steps: [
             TransitStep(
-              type: mode,
-              instruction: '$title route unavailable; check locally',
+              type: 'walk',
+              instruction:
+                  'Walk to ${leg.to} (${distKm.toStringAsFixed(1)} km)',
+              duration: '$walkMins min',
+              distance: '${distKm.toStringAsFixed(1)} km',
             ),
           ],
         ),
       );
     }
 
-    if (!hasWalk) addUnavailableOption('walk', 'Walk');
-    if (!hasTransit) addUnavailableOption('bus', 'Transit');
-    if (!hasAuto) addUnavailableOption('auto', 'Auto');
-    if (!hasCab) addUnavailableOption('cab', 'Cab');
+    // 2. Transit option: if no data from API, show "check locally" instead of hiding it
+    if (!hasTransit) {
+      final transitMins = math.max(8, (distKm * 3.5 + 5).round());
+      opts.add(
+        TransportOption(
+          mode: 'bus',
+          title: 'Transit',
+          duration: '$transitMins min',
+          durationMinutes: transitMins,
+          durationSeconds: transitMins * 60,
+          distance: '${distKm.toStringAsFixed(1)} km',
+          distanceMeters: (distKm * 1000).round(),
+          cost: 'check locally',
+          transitLine: 'check locally',
+          steps: [
+            TransitStep(
+              type: 'transit',
+              instruction: 'Local bus/transit to ${leg.to} (check locally)',
+              lineName: 'check locally',
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 3. Auto option: Mumbai RTO fare card rates
+    if (!hasAuto) {
+      final autoFare = MumbaiFareRates.calculateAutoFare(distKm, baseDriveMins);
+      opts.add(
+        TransportOption(
+          mode: 'auto',
+          title: 'Auto',
+          duration: '$baseDriveMins min',
+          durationMinutes: baseDriveMins,
+          durationSeconds: driveSec,
+          distance: '${distKm.toStringAsFixed(1)} km',
+          distanceMeters: (distKm * 1000).round(),
+          cost: autoFare.label,
+          steps: [
+            TransitStep(
+              type: 'drive',
+              instruction:
+                  'Auto-rickshaw ride to ${leg.to} (${distKm.toStringAsFixed(1)} km)',
+              duration: '$baseDriveMins min',
+              distance: '${distKm.toStringAsFixed(1)} km',
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 4. Cab option: Mumbai RTO fare card rates
+    if (!hasCab) {
+      final cabFare = MumbaiFareRates.calculateCabFare(distKm, baseDriveMins);
+      opts.add(
+        TransportOption(
+          mode: 'cab',
+          title: 'Cab',
+          duration: '$baseDriveMins min',
+          durationMinutes: baseDriveMins,
+          durationSeconds: driveSec,
+          distance: '${distKm.toStringAsFixed(1)} km',
+          distanceMeters: (distKm * 1000).round(),
+          cost: cabFare.label,
+          steps: [
+            TransitStep(
+              type: 'drive',
+              instruction:
+                  'Cab / Taxi ride to ${leg.to} (${distKm.toStringAsFixed(1)} km)',
+              duration: '$baseDriveMins min',
+              distance: '${distKm.toStringAsFixed(1)} km',
+            ),
+          ],
+        ),
+      );
+    }
 
     return opts;
   }
@@ -660,11 +1604,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     if (options.isEmpty) return 0;
     if (distanceMeters < 1000) {
       final walkIdx = options.indexWhere((o) => o.mode == 'walk');
-      if (walkIdx != -1 &&
-          (options[walkIdx].distanceMeters > 0 ||
-              options[walkIdx].durationSeconds > 0)) {
-        return walkIdx;
-      }
+      if (walkIdx != -1) return walkIdx;
     }
     // For >= 1 km: find fastest non-walk option
     int fastestIdx = -1;
@@ -696,8 +1636,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     int minCost = 0;
     int maxCost = 0;
     bool hasLocalCheck = false;
-    bool hasUnknownDistance = false;
-    bool hasUnknownTime = false;
 
     for (int d = 0; d < daysList.length; d++) {
       final day = daysList[d];
@@ -731,7 +1669,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           if (meters > 0) {
             totalKm += meters / 1000.0;
           } else {
-            hasUnknownDistance = true;
             final match = RegExp(r'([\d.]+)').firstMatch(activeOpt.distance);
             if (match != null) {
               totalKm += double.tryParse(match.group(1) ?? '0') ?? 0.0;
@@ -745,7 +1682,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           if (mins > 0) {
             totalMinutes += mins;
           } else {
-            hasUnknownTime = true;
             final match = RegExp(r'(\d+)').firstMatch(activeOpt.duration);
             if (match != null) {
               totalMinutes += int.tryParse(match.group(1) ?? '0') ?? 0;
@@ -761,9 +1697,6 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             minCost += cLow;
             maxCost += cHigh;
           }
-        } else {
-          hasUnknownDistance = true;
-          hasUnknownTime = true;
         }
       }
     }
@@ -791,10 +1724,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
     return {
       "stops": "$totalStops stops",
-      "km": hasUnknownDistance
-          ? "check locally"
-          : "${totalKm.toStringAsFixed(1)} km",
-      "time": hasUnknownTime ? "check locally" : timeText,
+      "km": "${totalKm.toStringAsFixed(1)} km",
+      "time": timeText,
       "cost": costText,
     };
   }
@@ -831,9 +1762,8 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppTheme.borderBlueGreyLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.borderBlueGrey),
+        color: const Color(0xFFE2E8F0),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [
@@ -902,13 +1832,13 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
                   color: _selectedTopTab == 1
-                      ? AppTheme.coastalBlue
+                      ? const Color(0xFFF57220)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   boxShadow: _selectedTopTab == 1
                       ? const [
                           BoxShadow(
-                            color: Color(0x330284C7),
+                            color: Color(0x33F57220),
                             blurRadius: 4,
                             offset: Offset(0, 2),
                           ),
@@ -958,70 +1888,99 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     final hasItinerary = daysList.isNotEmpty;
     final bool isMumbai = widget.trip.location.toLowerCase().contains("mumbai");
 
-    return Scaffold(
-      backgroundColor: AppTheme.surfaceBlueGrey,
-      body: isMumbai && _selectedTopTab == 1
-          ? SafeArea(
-              child: Column(
-                children: [
-                  _buildMumbaiDarshanAppBar(),
-                  _buildTopModeToggle(),
-                  const Expanded(child: MumbaiDarshanView()),
+    return PopScope<void>(
+      canPop: !isEditingItinerary,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && isEditingItinerary) _handleBackDuringEditing();
+      },
+      child: Scaffold(
+        backgroundColor: AppTheme.surfaceBlueGrey,
+        body: isMumbai && _selectedTopTab == 1
+            ? SafeArea(
+                child: Column(
+                  children: [
+                    _buildMumbaiDarshanAppBar(),
+                    _buildTopModeToggle(),
+                    const Expanded(child: MumbaiDarshanView()),
+                  ],
+                ),
+              )
+            : CustomScrollView(
+                slivers: [
+                  // ── Editorial Scenic Destination Hero Header ────────
+                  _buildSliverHeroHeader(hasItinerary),
+
+                  // ── Main Itinerary Content ──────────────────────────
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 8),
+                        if (isMumbai && !isEditingItinerary)
+                          _buildTopModeToggle(),
+                        if (!isEditingItinerary) _buildStartPointCard(),
+                        if (hasItinerary && !isLoading) ...[
+                          const SizedBox(height: 6),
+                          _buildDaySummaryCard(daysList, selectedDayTab),
+                        ],
+                        if (!isEditingItinerary)
+                          _buildPreferencesSection(hasItinerary),
+                        if (isLoading)
+                          _buildSkeletonTimeline()
+                        else if (hasItinerary) ...[
+                          const SizedBox(height: 8),
+                          _buildDayTabsBar(daysList),
+                          const SizedBox(height: 8),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 260),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0.025, 0),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: KeyedSubtree(
+                              key: ValueKey(
+                                "day-$selectedDayTab-edit-$isEditingItinerary",
+                              ),
+                              child: _buildDaysContent(daysList),
+                            ),
+                          ),
+                        ] else ...[
+                          _buildEmptyState(),
+                        ],
+                        SizedBox(height: isEditingItinerary ? 24 : 100),
+                      ],
+                    ),
+                  ),
                 ],
               ),
-            )
-          : CustomScrollView(
-              slivers: [
-                // ── Editorial Scenic Destination Hero Header ────────
-                _buildSliverHeroHeader(hasItinerary),
-
-                // ── Main Itinerary Content ──────────────────────────
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 8),
-                      if (isMumbai) _buildTopModeToggle(),
-                      _buildStartPointCard(),
-                      if (hasItinerary && !isLoading) ...[
-                        const SizedBox(height: 6),
-                        _buildDaySummaryCard(daysList, selectedDayTab),
-                      ],
-                      _buildPreferencesSection(hasItinerary),
-                      if (isLoading)
-                        _buildSkeletonTimeline()
-                      else if (hasItinerary) ...[
-                        const SizedBox(height: 8),
-                        _buildDayTabsBar(daysList),
-                        const SizedBox(height: 8),
-                        _buildDaysContent(daysList),
-                      ] else ...[
-                        _buildEmptyState(),
-                      ],
-                      const SizedBox(height: 100),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-      bottomNavigationBar: (hasItinerary && !isLoading && _selectedTopTab == 0)
-          ? _buildBottomNavigationBar()
-          : null,
+        bottomNavigationBar:
+            (hasItinerary && !isLoading && _selectedTopTab == 0)
+            ? _buildBottomNavigationBar()
+            : null,
+      ),
     );
   }
 
   Widget _buildMumbaiDarshanAppBar() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: const BoxDecoration(
-        color: AppTheme.cardSurface,
-        border: Border(bottom: BorderSide(color: AppTheme.borderBlueGrey)),
-      ),
+      color: Colors.white,
       child: Row(
         children: [
           IconButton(
             icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => isEditingItinerary
+                ? _handleBackDuringEditing()
+                : Navigator.of(context).pop(),
           ),
           const SizedBox(width: 8),
           const Text(
@@ -1029,7 +1988,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: AppTheme.coastalNavyDark,
+              color: AppTheme.textSlatePrimary,
             ),
           ),
         ],
@@ -1062,12 +2021,14 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               color: Colors.white,
               size: 18,
             ),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => isEditingItinerary
+                ? _handleBackDuringEditing()
+                : Navigator.of(context).pop(),
           ),
         ),
       ),
       actions: [
-        if (hasItinerary && _selectedTopTab == 0)
+        if (hasItinerary && _selectedTopTab == 0 && !isEditingItinerary)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Container(
@@ -1086,7 +2047,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               ),
             ),
           ),
-        if (hasItinerary)
+        if (hasItinerary && !isEditingItinerary)
           Padding(
             padding: const EdgeInsets.only(right: 12, top: 8, bottom: 8),
             child: TextButton.icon(
@@ -1295,21 +2256,49 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.coastalBlueLight,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  "Interactive Totals",
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.coastalBlueDark,
+              if (isEditingItinerary)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.coastalBlueLight,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 13,
+                        color: AppTheme.coastalBlueDark,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        "EDITING",
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.coastalBlueDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                TextButton.icon(
+                  onPressed: _startEditingItinerary,
+                  icon: const Icon(Icons.edit_rounded, size: 16),
+                  label: const Text("Edit Itinerary"),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -1842,9 +2831,9 @@ class _ItineraryScreenState extends State<ItineraryScreen>
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: daysList.length + 1,
+        itemCount: daysList.length + (isEditingItinerary ? 0 : 1),
         itemBuilder: (context, index) {
-          if (index == 0) {
+          if (!isEditingItinerary && index == 0) {
             final isSelected = selectedDayTab == 0;
             return Padding(
               padding: const EdgeInsets.only(right: 8),
@@ -1877,7 +2866,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
             );
           }
 
-          final dayData = daysList[index - 1];
+          final dayData = daysList[isEditingItinerary ? index : index - 1];
           final dayNum = dayData["day"] is int
               ? dayData["day"]
               : int.tryParse(dayData["day"].toString()) ?? index;
@@ -1926,7 +2915,7 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
   // ── Days Content & Leg Logic ───────────────────────────────
   Widget _buildDaysContent(List daysList) {
-    final filteredDays = selectedDayTab == 0
+    final filteredDays = !isEditingItinerary && selectedDayTab == 0
         ? daysList
         : daysList.where((d) {
             final num = d["day"] is int
@@ -2039,11 +3028,16 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        IconButton(
-                          icon: Icon(Icons.map_rounded, color: color, size: 22),
-                          tooltip: "View Day $dayNum Map",
-                          onPressed: () => _openMap(initialDay: dayNum),
-                        ),
+                        if (!isEditingItinerary)
+                          IconButton(
+                            icon: Icon(
+                              Icons.map_rounded,
+                              color: color,
+                              size: 22,
+                            ),
+                            tooltip: "View Day $dayNum Map",
+                            onPressed: () => _openMap(initialDay: dayNum),
+                          ),
                       ],
                     ),
                     if (area != null && area.isNotEmpty) ...[
@@ -2160,35 +3154,120 @@ class _ItineraryScreenState extends State<ItineraryScreen>
               // ── Attractions Timeline & Legs ────────────────
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 16, 16),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: attractions.length,
-                  itemBuilder: (ctx, idx) {
-                    final place = attractions[idx];
-                    final globalLegIdx = legOffset + idx;
-                    final leg = (globalLegIdx < itineraryLegs.length)
-                        ? itineraryLegs[globalLegIdx]
-                        : (idx < rawLegs.length)
-                        ? ItineraryLeg.fromMap(
-                            Map<String, dynamic>.from(rawLegs[idx]),
-                          )
-                        : null;
-
-                    return Column(
-                      children: [
-                        if (leg != null) _buildLegRow(leg, globalLegIdx, color),
-
-                        _buildPlaceCard(place, idx + 1, color, dayNum),
-                      ],
-                    );
-                  },
+                child: Column(
+                  children: [
+                    if (attractions.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                        child: Column(
+                          children: [
+                            const Icon(
+                              Icons.explore_outlined,
+                              color: AppTheme.textSlateMuted,
+                              size: 30,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              isEditingItinerary
+                                  ? "This day is open for plans"
+                                  : "No places planned for this day yet",
+                              style: const TextStyle(
+                                color: AppTheme.textSlateSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      _buildActivityTimeline(
+                        attractions: attractions,
+                        rawLegs: rawLegs,
+                        legOffset: legOffset,
+                        dayColor: color,
+                        dayNumber: dayNum,
+                      ),
+                    if (isEditingItinerary)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _addItineraryActivity(dayNum),
+                            icon: const Icon(Icons.add_location_alt_outlined),
+                            label: const Text("Add a place to this day"),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: color,
+                              side: BorderSide(
+                                color: color.withValues(alpha: 0.35),
+                              ),
+                              backgroundColor: color.withValues(alpha: 0.04),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildActivityTimeline({
+    required List attractions,
+    required List rawLegs,
+    required int legOffset,
+    required Color dayColor,
+    required int dayNumber,
+  }) {
+    Widget buildActivity(int index) {
+      final place = attractions[index];
+      final globalLegIdx = legOffset + index;
+      final leg = globalLegIdx < itineraryLegs.length
+          ? itineraryLegs[globalLegIdx]
+          : index < rawLegs.length
+          ? ItineraryLeg.fromMap(Map<String, dynamic>.from(rawLegs[index]))
+          : null;
+
+      return Column(
+        key: ValueKey(
+          "day-$dayNumber-place-$index-${(place is Map ? place["name"] : "").toString().toLowerCase()}",
+        ),
+        children: [
+          if (leg != null) _buildLegRow(leg, globalLegIdx, dayColor),
+          _buildPlaceCard(
+            place,
+            index + 1,
+            dayColor,
+            dayNumber,
+            isEditing: isEditingItinerary,
+            activityIndex: index,
+          ),
+        ],
+      );
+    }
+
+    if (isEditingItinerary) {
+      return ReorderableListView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        itemCount: attractions.length,
+        onReorderItem: (oldIndex, newIndex) =>
+            _reorderItineraryActivities(dayNumber, oldIndex, newIndex),
+        itemBuilder: (context, index) => buildActivity(index),
+      );
+    }
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: attractions.length,
+      itemBuilder: (context, index) => buildActivity(index),
     );
   }
 
@@ -2214,8 +3293,10 @@ class _ItineraryScreenState extends State<ItineraryScreen>
     dynamic placeMap,
     int index,
     Color dayColor,
-    int dayNum,
-  ) {
+    int dayNum, {
+    required bool isEditing,
+    required int activityIndex,
+  }) {
     final Map<dynamic, dynamic> place = placeMap is Map ? placeMap : {};
     final name = place["name"]?.toString() ?? "";
     final description = place["description"]?.toString() ?? "";
@@ -2253,6 +3334,18 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                   ),
                 ),
               ),
+              if (isEditing)
+                ReorderableDragStartListener(
+                  index: activityIndex,
+                  child: const Padding(
+                    padding: EdgeInsets.only(top: 5),
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      size: 20,
+                      color: AppTheme.textSlateMuted,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -2273,198 +3366,282 @@ class _ItineraryScreenState extends State<ItineraryScreen>
                 ),
               ],
             ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () {
-                setState(() {
-                  if (isExpanded) {
-                    expandedStopNames.remove(name);
-                  } else {
-                    expandedStopNames.add(name);
-                  }
-                });
-              },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.textSlatePrimary,
-                                height: 1.25,
-                              ),
-                            ),
-                            if (arrivalTime != null &&
-                                arrivalTime.isNotEmpty) ...[
-                              const SizedBox(height: 4),
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOutCubic,
+              alignment: Alignment.topCenter,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () {
+                  setState(() {
+                    if (isExpanded) {
+                      expandedStopNames.remove(name);
+                    } else {
+                      expandedStopNames.add(name);
+                    }
+                  });
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                leaveTime != null && leaveTime.isNotEmpty
-                                    ? '$arrivalTime – $leaveTime'
-                                    : arrivalTime,
+                                name,
                                 style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.coastalBlueDark,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.textSlatePrimary,
+                                  height: 1.25,
+                                ),
+                              ),
+                              if (arrivalTime != null &&
+                                  arrivalTime.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  leaveTime != null && leaveTime.isNotEmpty
+                                      ? '$arrivalTime – $leaveTime'
+                                      : arrivalTime,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.coastalBlueDark,
+                                  ),
+                                ),
+                              ],
+                              if (duration != null && duration.isNotEmpty) ...[
+                                const SizedBox(height: 5),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.hourglass_bottom_rounded,
+                                      size: 13,
+                                      color: AppTheme.textSlateSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      duration,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSlateSecondary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (isEditing)
+                          PopupMenuButton<String>(
+                            tooltip: "Activity options",
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.more_horiz_rounded,
+                              color: AppTheme.textSlateSecondary,
+                            ),
+                            onSelected: (action) {
+                              final activity = Map<String, dynamic>.from(place);
+                              if (action == "edit") {
+                                _editItineraryActivity(
+                                  dayNum,
+                                  activityIndex,
+                                  activity,
+                                );
+                              } else if (action == "move") {
+                                _moveItineraryActivity(
+                                  dayNum,
+                                  activityIndex,
+                                  activity,
+                                );
+                              } else if (action == "remove") {
+                                _removeItineraryActivity(
+                                  dayNum,
+                                  activityIndex,
+                                  activity,
+                                );
+                              }
+                            },
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: "edit",
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.edit_outlined),
+                                  title: Text("Edit details"),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: "move",
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.drive_file_move_outline),
+                                  title: Text("Move to another day"),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: "remove",
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Icon(Icons.delete_outline_rounded),
+                                  title: Text("Remove place"),
                                 ),
                               ),
                             ],
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        isExpanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        color: AppTheme.textSlateSecondary,
-                        size: 22,
-                      ),
-                    ],
-                  ),
-
-                  if (!isExpanded && description.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppTheme.textSlateSecondary,
-                        height: 1.45,
-                      ),
+                          )
+                        else
+                          Icon(
+                            isExpanded
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            color: AppTheme.textSlateSecondary,
+                            size: 22,
+                          ),
+                      ],
                     ),
-                  ],
 
-                  if (isExpanded) ...[
-                    const Divider(
-                      height: 22,
-                      color: AppTheme.borderBlueGreyLight,
-                    ),
-                    if (description.isNotEmpty) ...[
+                    if (!isExpanded && description.isNotEmpty) ...[
+                      const SizedBox(height: 8),
                       Text(
                         description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 14,
                           color: AppTheme.textSlateSecondary,
-                          height: 1.5,
+                          height: 1.45,
                         ),
                       ),
-                      const SizedBox(height: 12),
                     ],
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.coastalBlueLight,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.schedule_rounded,
-                                size: 12,
-                                color: AppTheme.coastalBlueDark,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                "Hours: $openingHours",
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppTheme.coastalBlueDark,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+
+                    if (isExpanded) ...[
+                      const Divider(
+                        height: 22,
+                        color: AppTheme.borderBlueGreyLight,
+                      ),
+                      if (description.isNotEmpty) ...[
+                        Text(
+                          description,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: AppTheme.textSlateSecondary,
+                            height: 1.5,
                           ),
                         ),
-                        if (bestTime != null && bestTime.isNotEmpty)
+                        const SizedBox(height: 12),
+                      ],
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: AppTheme.secondaryAmberLight,
+                              color: AppTheme.coastalBlueLight,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(
-                                  Icons.wb_sunny_outlined,
+                                  Icons.schedule_rounded,
                                   size: 12,
-                                  color: AppTheme.secondaryAmberDark,
+                                  color: AppTheme.coastalBlueDark,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  "Best: $bestTime",
+                                  "Hours: $openingHours",
                                   style: const TextStyle(
                                     fontSize: 11,
-                                    color: AppTheme.secondaryAmberDark,
+                                    color: AppTheme.coastalBlueDark,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (duration != null && duration.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          "Suggested Stay: $duration",
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSlateSecondary,
-                          ),
-                        ),
+                          if (bestTime != null && bestTime.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.secondaryAmberLight,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.wb_sunny_outlined,
+                                    size: 12,
+                                    color: AppTheme.secondaryAmberDark,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    "Best: $bestTime",
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.secondaryAmberDark,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
-                    Row(
-                      children: [
-                        ElevatedButton.icon(
-                          icon: const Icon(Icons.map_rounded, size: 14),
-                          label: const Text(
-                            "View on Map",
-                            style: TextStyle(fontSize: 12),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: dayColor,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
+                      const SizedBox(height: 12),
+                      if (duration != null && duration.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            "Suggested Stay: $duration",
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSlateSecondary,
                             ),
-                            visualDensity: VisualDensity.compact,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            elevation: 0,
                           ),
-                          onPressed: () => _openMap(initialDay: dayNum),
                         ),
-                      ],
-                    ),
+                      Row(
+                        children: [
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.map_rounded, size: 14),
+                            label: const Text(
+                              "View on Map",
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: dayColor,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              elevation: 0,
+                            ),
+                            onPressed: () => _openMap(initialDay: dayNum),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -2922,6 +4099,67 @@ class _ItineraryScreenState extends State<ItineraryScreen>
 
   // ── Bottom Floating Route Map Bar (Zero overflow guaranteed via Flexible) ──
   Widget _buildBottomNavigationBar() {
+    if (isEditingItinerary) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x140F172A),
+              blurRadius: 12,
+              offset: Offset(0, -3),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: isSavingItineraryEdits
+                      ? null
+                      : _cancelItineraryEditing,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: const Text("Cancel"),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton.icon(
+                  onPressed: isSavingItineraryEdits
+                      ? null
+                      : _saveItineraryEdits,
+                  icon: isSavingItineraryEdits
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_rounded),
+                  label: Text(
+                    isSavingItineraryEdits ? "Saving..." : "Save Changes",
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.coastalBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
@@ -3025,6 +4263,52 @@ class _ItineraryScreenState extends State<ItineraryScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ActivityEditorDialogLifecycle extends StatefulWidget {
+  const _ActivityEditorDialogLifecycle({
+    required this.controllers,
+    required this.onClosing,
+    required this.child,
+  });
+
+  final List<TextEditingController> controllers;
+  final VoidCallback onClosing;
+  final Widget child;
+
+  @override
+  State<_ActivityEditorDialogLifecycle> createState() =>
+      _ActivityEditorDialogLifecycleState();
+}
+
+class _ActivityEditorDialogLifecycleState
+    extends State<_ActivityEditorDialogLifecycle> {
+  bool _closingNotified = false;
+
+  void _notifyClosing() {
+    if (_closingNotified) return;
+    _closingNotified = true;
+    widget.onClosing();
+  }
+
+  @override
+  void dispose() {
+    _notifyClosing();
+    for (final controller in widget.controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope<void>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _notifyClosing();
+      },
+      child: widget.child,
     );
   }
 }

@@ -17,10 +17,6 @@ class AppConfig {
     'USE_EMULATOR',
   );
 
-  // Replace this with your computer's actual Wi-Fi IPv4 address.
-  // Find it using: ipconfig
-  static const String _physicalDeviceHost = '192.168.1.34';
-
   // Detect Android emulator.
   static bool get isAndroidEmulator {
     if (kIsWeb) return false;
@@ -61,9 +57,9 @@ class AppConfig {
       return 'http://10.0.2.2:3000';
     }
 
-    // 3. Physical Android device.
+    // 3. Physical Android device using ADB reverse.
     if (!kIsWeb && Platform.isAndroid) {
-      return 'http://$_physicalDeviceHost:3000';
+      return 'http://127.0.0.1:3000';
     }
 
     // 4. Desktop or web.
